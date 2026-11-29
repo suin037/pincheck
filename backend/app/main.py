@@ -1,0 +1,90 @@
+from fastapi import BackgroundTasks, FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel
+
+from . import check, db, pipeline
+
+app = FastAPI(title="PinCheck API")
+app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
+db.init()
+
+
+class MapIn(BaseModel):
+    name: str = "우리 여행 지도"
+
+
+class AnalyzeIn(BaseModel):
+    url: str
+    use_video: bool = False
+
+
+class SavePinsIn(BaseModel):
+    job_id: str
+    cids: list[int]
+
+
+def _need_map(map_id: str) -> dict:
+    m = db.get_map(map_id)
+    if not m:
+        raise HTTPException(404, "지도를 찾을 수 없습니다")
+    return m
+
+
+@app.get("/")
+def health():
+    return {"ok": True, "service": "PinCheck"}
+
+
+@app.post("/maps")
+def create_map(body: MapIn):
+    return db.create_map(body.name)
+
+
+@app.get("/maps/{map_id}")
+def get_map(map_id: str):
+    return _need_map(map_id)
+
+
+@app.post("/maps/{map_id}/analyze")
+def analyze(map_id: str, body: AnalyzeIn, bg: BackgroundTasks):
+    # 분석은 오래 걸려서 job만 먼저 돌려주고 뒤에서 처리
+    _need_map(map_id)
+    job = db.create_job(map_id, body.url)
+    bg.add_task(pipeline.run_pin_job, job["id"], body.url, body.use_video)
+    return job
+
+
+@app.get("/jobs/{job_id}")
+def get_job(job_id: str):
+    j = db.get_job(job_id)
+    if not j:
+        raise HTTPException(404, "분석 작업을 찾을 수 없습니다")
+    return j
+
+
+@app.get("/maps/{map_id}/jobs")
+def list_jobs(map_id: str):
+    _need_map(map_id)
+    return db.list_jobs(map_id)
+
+
+@app.post("/maps/{map_id}/pins")
+def save_pins(map_id: str, body: SavePinsIn):
+    _need_map(map_id)
+    j = db.get_job(body.job_id)
+    if not j or j["status"] != "done":
+        raise HTTPException(400, "분석이 끝난 작업만 저장할 수 있습니다")
+    chosen = [c for c in j["candidates"] if c["cid"] in set(body.cids)]
+    return [db.add_pin(map_id, c, j["url"]) for c in chosen]
+
+
+@app.get("/maps/{map_id}/pins")
+def list_pins(map_id: str):
+    _need_map(map_id)
+    return db.list_pins(map_id)
+
+
+@app.post("/maps/{map_id}/check")
+def run_check(map_id: str):
+    _need_map(map_id)
+    return check.check_map(map_id)
