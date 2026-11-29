@@ -1,0 +1,146 @@
+# 외부 API 없이 전체 흐름 확인 (유튜브, Gemini, Places는 가짜 응답)
+# 자막은 기타큐슈 쇼츠(3aC9jRjOZSk)에서 실제로 받은 일부
+import os
+import tempfile
+
+os.environ["PINCHECK_DB"] = os.path.join(tempfile.mkdtemp(), "test.db")
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+from app import extract, main, places, sources  # noqa: E402
+
+FAKE_VIDEO = sources.VideoText(
+    url="https://www.youtube.com/shorts/3aC9jRjOZSk",
+    platform="youtube",
+    video_id="3aC9jRjOZSk",
+    title="내가 여기를 세번이나 간 이유",
+    segments=[
+        sources.Segment(24.0, "70분 만에 기타 큐슈 도착 일단 첫기는 스시로 가성비 미쳤고요."),
+        sources.Segment(47.0, "도착하자마자 약기카레 먹고 전기"),
+        sources.Segment(60.0, "저녁에는 고쿠라역 이작카야에서 맥주"),
+        sources.Segment(3.0, "천주공항까지 60분으로 정말 빨리"),
+    ],
+)
+
+FAKE_LLM = """```json
+{"places": [
+ {"name": "스시로", "name_local": "スシロー", "area": "기타큐슈", "address": null, "category": "food",
+  "reasons": ["가성비 좋은 회전초밥"], "period": null, "time_sec": 24, "evidence": "첫기는 스시로 가성비 미쳤고요"},
+ {"name": null, "name_local": null, "area": "기타큐슈 고쿠라역 근처", "address": null, "category": "bar",
+  "reasons": ["맥주 한잔"], "period": null, "time_sec": 60, "evidence": "고쿠라역 이작카야에서 맥주"},
+ {"name": "청주국제공항", "name_local": null, "area": "청주", "address": null, "category": "transport",
+  "reasons": ["출국 공항"], "period": null, "time_sec": 3, "evidence": "천주공항까지 60분"}
+]}
+```"""
+
+
+def fake_search(query):
+    if "スシロー" in query:
+        return {"place_id": "p1", "display_name": "스시로 고쿠라점", "address": "기타큐슈",
+                "lat": 33.88, "lng": 130.88, "business_status": "OPERATIONAL",
+                "maps_url": "https://maps.google.com/?cid=1", "website": None,
+                "opening_hours": ["월: 11:00~22:00"]}
+    if "고쿠라" in query:
+        return {"place_id": "p2", "display_name": "고쿠라 이자카야", "address": "고쿠라",
+                "lat": 33.88, "lng": 130.87, "business_status": "CLOSED_TEMPORARILY",
+                "maps_url": "https://maps.google.com/?cid=2", "website": None, "opening_hours": None}
+    return None
+
+
+def fake_get_place(place_id):
+    return {"p1": fake_search("スシロー"), "p2": fake_search("고쿠라")}.get(place_id)
+
+
+def test_prompt_text_has_timestamps():
+    t = FAKE_VIDEO.as_prompt_text()
+    assert "[00:24]" in t and "[01:00]" in t
+
+
+def test_clean_url():
+    assert sources.clean_url("https://www.youtube.com/shorts/OZ0XIB2_9PI?si=yUV3") == \
+        "https://www.youtube.com/shorts/OZ0XIB2_9PI"
+    assert sources.clean_url("https://www.instagram.com/reel/DZxFL22OBEz/?jplx=YXJr") == \
+        "https://www.instagram.com/reel/DZxFL22OBEz/"
+    assert "v=abc" in sources.clean_url("https://www.youtube.com/watch?v=abc")
+
+
+def test_query_without_name_uses_reason():
+    c = {"name": None, "area": "모지코", "reasons": ["야키카레"], "category": "food"}
+    assert places.build_query(c) == "모지코 야키카레 맛집"
+    c = {"name": "스시로", "name_local": "スシロー", "area": "기타큐슈"}
+    assert places.build_query(c) == "スシロー 기타큐슈"
+
+
+def test_parse_llm_json_with_code_fence():
+    ps = extract.parse_places_json(FAKE_LLM)
+    assert len(ps) == 3 and ps[1]["name"] is None
+
+
+def test_full_flow(monkeypatch):
+    monkeypatch.setattr(sources, "fetch_video_text", lambda url: FAKE_VIDEO)
+    monkeypatch.setattr(extract, "extract_places", lambda text, youtube_id=None: extract.parse_places_json(FAKE_LLM))
+    monkeypatch.setattr(places, "search_place", fake_search)
+    monkeypatch.setattr(places, "get_place", fake_get_place)
+
+    c = TestClient(main.app)
+    m = c.post("/maps", json={"name": "기타큐슈 같이 가자"}).json()
+
+    job = c.post(f"/maps/{m['id']}/analyze", json={"url": FAKE_VIDEO.url}).json()
+    j = c.get(f"/jobs/{job['id']}").json()
+    assert j["status"] == "done", j
+    cands = j["candidates"]
+    assert [x["default_selected"] for x in cands] == [True, True, False]
+    assert cands[1]["needs_name_check"] is True
+    assert cands[1]["place_is_guess"] is True and cands[0]["place_is_guess"] is False
+
+    chosen = [x["cid"] for x in cands if x["default_selected"]]
+    saved = c.post(f"/maps/{m['id']}/pins", json={"job_id": job["id"], "cids": chosen}).json()
+    assert len(saved) == 2 and saved[0]["reasons"] == ["가성비 좋은 회전초밥"]
+
+    pins = c.get(f"/maps/{m['id']}/pins").json()
+    assert len(pins) == 2
+
+    result = c.post(f"/maps/{m['id']}/check").json()
+    assert {r["status"] for r in result} == {"유효", "변경"}
+
+
+def test_busy_model_falls_back(monkeypatch):
+    from google.genai import errors
+
+    tried = []
+
+    class FakeModels:
+        def generate_content(self, model, contents, config):
+            tried.append(model)
+            if model == "busy":
+                raise errors.ServerError(503, {"error": {"code": 503, "message": "busy", "status": "UNAVAILABLE"}}, None)
+            return type("R", (), {"text": FAKE_LLM})()
+
+    monkeypatch.setattr(extract.config, "GEMINI_MODEL", "busy")
+    monkeypatch.setattr(extract.config, "GEMINI_FALLBACKS", ["ok"])
+    monkeypatch.setattr(extract, "_client", lambda: type("C", (), {"models": FakeModels()})())
+    assert len(extract.extract_places("텍스트")) == 3
+    assert tried == ["busy", "ok"] and extract.last_model == "ok"
+
+
+def test_fix_times_uses_transcript():
+    raw = [{"evidence": "저녁에는 고쿠라역 이작카야에서 맥주", "time_sec": 100}]
+    from app import pipeline
+    pipeline.fix_times(raw, FAKE_VIDEO.segments)
+    assert raw[0]["time_sec"] == 60
+
+
+def test_fill_names_from_scene(monkeypatch):
+    from app import pipeline
+    raw = [{"name": None, "area": "고쿠라역 근처", "reasons": ["맥주"], "time_sec": 60},
+           {"name": "스시로", "time_sec": 24}]
+    asked = []
+
+    def fake_scene(yid, t, hint):
+        asked.append(t)
+        return {"name": "뉴로바타 카타나쇼쿠도", "name_local": "ニューロバタ カタナ食堂", "evidence": "뉴로바타 카타나쇼쿠도"}
+
+    monkeypatch.setattr(extract, "name_from_scene", fake_scene)
+    pipeline.fill_names(raw, "3aC9jRjOZSk")
+    assert asked == [60]
+    assert raw[0]["name"] == "뉴로바타 카타나쇼쿠도" and raw[0]["evidence"].startswith("화면:")
