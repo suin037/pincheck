@@ -1,0 +1,22 @@
+# 비밀 키
+.env
+*.env
+!.env.example
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+
+# 로컬 DB, 테스트 결과
+*.db
+backend/last_result.json
+
+# Flutter
+app/build/
+app/.dart_tool/
+app/.flutter-plugins*
+app/android/local.properties
+app/android/key.properties

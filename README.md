@@ -1,0 +1,70 @@
+# PinCheck
+
+SNS 여행 영상 링크 하나로 가게와 **가고 싶은 이유**를 함께 지도에 저장하고(Pin),
+출발 전에 그 이유가 아직 가능한지 확인해 주는(Check) 서비스.
+
+```
+pincheck/
+├─ backend/   FastAPI 서버 (Pin 분석, Check)
+└─ app/       Flutter 앱 (안드로이드, 개발 중에는 Chrome)
+```
+
+## 1. 서버 실행 (Windows)
+
+```powershell
+cd backend
+python -m venv .venv
+.venv\Scripts\activate
+pip install -r requirements.txt
+copy .env.example .env      # .env를 열어 API 키 입력
+python -m uvicorn app.main:app --reload
+```
+
+브라우저에서 http://127.0.0.1:8000/docs 를 열면 API를 바로 눌러 볼 수 있다.
+
+### 필요한 키
+| 키 | 발급처 | 용도 |
+|---|---|---|
+| `GEMINI_API_KEY` | Google AI Studio | 영상 텍스트에서 가게와 이유 추출 |
+| `GOOGLE_MAPS_API_KEY` | Google Cloud 콘솔 (Places API (New) 사용 설정) | 실제 가게 위치, 영업 상태 |
+
+### 링크 하나 바로 분석해 보기
+```powershell
+python try_link.py "https://www.youtube.com/shorts/3aC9jRjOZSk"           # 자막·캡션만
+python try_link.py "https://www.youtube.com/shorts/3aC9jRjOZSk" --video   # 유튜브 영상 화면까지
+```
+단계별 걸린 시간과 후보 목록이 나오고, 전체 결과는 `last_result.json`에 저장된다.
+
+`--video`는 두 단계로 분석한다.
+1. 자막과 영상 전체로 가게 후보와 가고 싶은 이유를 뽑는다.
+2. 가게 이름을 못 찾은 후보만 그 장면 앞뒤를 잘라 다시 보고, 화면 자막이나 간판에서 이름을 읽는다.
+
+모델 이름을 바꿀 수 있는지, 응답 속도는 어떤지 확인하려면:
+```powershell
+python check_speed.py gemini-3.5-flash-lite gemini-3.8-flash
+```
+
+### 테스트
+```powershell
+python -m pytest -q
+```
+외부 API 없이 전체 흐름(지도 생성 → 분석 → 후보 → 핀 저장 → Check)을 확인한다.
+
+## 2. API 흐름
+
+| 순서 | 요청 | 설명 |
+|---|---|---|
+| 1 | `POST /maps` | 지도 만들기 (id를 친구와 공유) |
+| 2 | `POST /maps/{map_id}/analyze` `{"url": ...}` | 영상 링크 분석 시작 → `job_id` |
+| 3 | `GET /jobs/{job_id}` | 분석 결과: 후보(가게, 이유, 영상 속 시간, 위치) |
+| 4 | `POST /maps/{map_id}/pins` `{"job_id", "cids"}` | 고른 후보를 핀으로 저장 |
+| 5 | `GET /maps/{map_id}/pins` | 지도에 그릴 핀 |
+| 6 | `POST /maps/{map_id}/check` | 출발 전 확인 (유효 / 종료 / 변경 / 확인 불가) |
+
+## 3. 진행 상황
+- [x] Pin: 유튜브 자막·인스타 캡션 → LLM 추출 → Places 위치
+- [x] Pin: 화면 자막 읽기 (이름 없는 후보만, 자막 시간 앞뒤 장면을 Gemini에 다시 보여 줌)
+- [x] Check 1단계: Places 영업 상태 (장소 ID로 정확히 재조회)
+- [ ] Flutter 앱: 링크 입력, 후보 선택, 지도
+- [ ] Check 2단계: 가게 페이지 글과 저장 이유 대조
+- [ ] 공유 메뉴로 링크 받기, 서버 배포, APK
