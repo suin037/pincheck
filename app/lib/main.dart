@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 
 import 'home_page.dart';
+import 'map_config.dart';
 
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await prepareMaps();
   runApp(const PinCheckApp());
 }
 
