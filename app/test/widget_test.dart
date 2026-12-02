@@ -20,6 +20,14 @@ void main() {
     expect(formatTime(c.timeSec!), '1:05');
   });
 
+  test('핀은 위치가 있을 때만 지도에 올린다', () {
+    final a = Pin.fromJson({'id': 'a', 'name': '스시로', 'place': {'lat': 33.88, 'lng': 130.88}});
+    final b = Pin.fromJson({'id': 'b', 'name': '시모노세키', 'place': null});
+    expect(a.hasPosition, isTrue);
+    expect(a.lat, 33.88);
+    expect(b.hasPosition, isFalse);
+  });
+
   testWidgets('후보에 이름과 가고 싶은 이유가 보인다', (tester) async {
     final c = Candidate.fromJson({
       'cid': 1,

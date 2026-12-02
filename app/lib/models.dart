@@ -38,13 +38,25 @@ class Candidate {
 }
 
 class Pin {
-  Pin({required this.id, required this.name, required this.reasons, this.address, this.checkStatus});
+  Pin({
+    required this.id,
+    required this.name,
+    required this.reasons,
+    this.address,
+    this.lat,
+    this.lng,
+    this.checkStatus,
+  });
 
   final String id;
   final String name;
   final List<String> reasons;
   final String? address;
+  final double? lat;
+  final double? lng;
   final String? checkStatus;
+
+  bool get hasPosition => lat != null && lng != null;
 
   factory Pin.fromJson(Map<String, dynamic> j) {
     final place = j['place'] as Map<String, dynamic>?;
@@ -53,6 +65,8 @@ class Pin {
       name: (j['name'] ?? '이름 없음').toString(),
       reasons: [for (final r in (j['reasons'] as List? ?? [])) r.toString()],
       address: place?['address'] as String? ?? j['area'] as String?,
+      lat: (place?['lat'] as num?)?.toDouble(),
+      lng: (place?['lng'] as num?)?.toDouble(),
       checkStatus: j['check_status'] as String?,
     );
   }
