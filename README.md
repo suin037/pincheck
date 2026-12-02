@@ -57,8 +57,14 @@ Flutter SDK가 필요하다(`flutter doctor`에서 Flutter, Chrome 항목 확인
 ```powershell
 cd app
 flutter pub get
-flutter run -d chrome
+flutter run -d chrome --web-port 5000 --dart-define=MAPS_KEY=웹지도키
 ```
+
+웹 지도 키는 서버 키와 따로 만든다. 브라우저에 그대로 보이는 키라서 아래처럼 제한한다.
+- API 제한: Maps JavaScript API만
+- 웹사이트 제한: `http://localhost:5000/*` (배포하면 그 주소도 추가)
+
+키 없이 실행하면 지도 탭에 안내 문구만 나오고 나머지 기능은 그대로 쓸 수 있다.
 
 앱은 기본으로 `http://127.0.0.1:8000` 서버를 부른다. 다른 주소의 서버를 쓰려면:
 ```powershell
@@ -87,6 +93,7 @@ flutter test
 - [x] Pin: 화면 자막 읽기 (이름 없는 후보만, 자막 시간 앞뒤 장면을 Gemini에 다시 보여 줌)
 - [x] Check 1단계: Places 영업 상태 (장소 ID로 정확히 재조회)
 - [x] Flutter 앱: 링크 입력, 분석 대기, 후보 선택, 저장한 곳 목록
-- [ ] Flutter 앱: 지도에 핀 표시, 출발 전 확인 버튼
+- [x] Flutter 앱: 지도에 핀 표시 (찾기 / 지도 탭)
+- [ ] Flutter 앱: 출발 전 확인 버튼
 - [ ] Check 2단계: 가게 페이지 글과 저장 이유 대조
 - [ ] 공유 메뉴로 링크 받기, 서버 배포, APK
