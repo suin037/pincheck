@@ -79,6 +79,27 @@ def clear_generic_names(raw: list[dict]) -> None:
             c["name_local"] = None
 
 
+def _same_place(a: dict, b: dict) -> bool:
+    na = (a.get("name") or "").replace(" ", "")
+    nb = (b.get("name") or "").replace(" ", "")
+    if na and nb:
+        return na in nb or nb in na
+    if na or nb:
+        return False
+    # 둘 다 이름이 없으면 비슷한 시간에 비슷한 이유일 때만 같은 곳으로 봄
+    ta, tb = a.get("time_sec"), b.get("time_sec")
+    close = isinstance(ta, int) and isinstance(tb, int) and abs(ta - tb) <= 3
+    return close and _overlap(" ".join(a.get("reasons") or []), " ".join(b.get("reasons") or [])) >= 2
+
+
+def merge_missed(raw: list[dict], extra: list[dict]) -> list[dict]:
+    out = list(raw)
+    for c in extra:
+        if not any(_same_place(c, r) for r in out):
+            out.append(c)
+    return out
+
+
 def fill_names(raw: list[dict], youtube_id: str) -> None:
     targets = [c for c in raw if not c.get("name") and isinstance(c.get("time_sec"), int)]
 
@@ -100,7 +121,12 @@ def fill_names(raw: list[dict], youtube_id: str) -> None:
 def analyze(url: str, use_video: bool = False) -> list[dict]:
     vt = sources.fetch_video_text(url)
     yt_id = vt.video_id if use_video and vt.platform == "youtube" else None
-    raw = extract.extract_places(vt.as_prompt_text(), youtube_id=yt_id)
+    text = vt.as_prompt_text()
+    raw = extract.extract_places(text, youtube_id=yt_id)
+    try:
+        raw = merge_missed(raw, extract.find_missed(text, raw, youtube_id=yt_id))
+    except Exception:
+        pass  # 다시 찾기가 실패해도 처음 결과는 살림
     fix_times(raw, vt.segments)
     clear_generic_names(raw)
     if yt_id:

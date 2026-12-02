@@ -16,12 +16,20 @@ t1 = time.time()
 print(f"[1] 영상 텍스트 {t1 - t0:.1f}초 | 자막 {len(vt.segments)}줄, 설명 {len(vt.description)}자")
 
 yt_id = vt.video_id if use_video and vt.platform == "youtube" else None
-raw = extract.extract_places(vt.as_prompt_text(), youtube_id=yt_id)
+text = vt.as_prompt_text()
+raw = extract.extract_places(text, youtube_id=yt_id)
 t2 = time.time()
 mode = "영상+자막" if yt_id else "자막만"
 print(f"[2] LLM 추출({mode}, {extract.last_model}) {t2 - t1:.1f}초 | 후보 {len(raw)}곳")
 
+first = len(raw)
+raw = pipeline.merge_missed(raw, extract.find_missed(text, raw, youtube_id=yt_id))
+t2b = time.time()
+print(f"[2-1] 놓친 곳 다시 찾기 {t2b - t2:.1f}초 | {first}곳 → {len(raw)}곳")
+t2 = t2b
+
 pipeline.fix_times(raw, vt.segments)
+pipeline.clear_generic_names(raw)
 if yt_id:
     before = sum(1 for c in raw if not c.get("name"))
     pipeline.fill_names(raw, yt_id)

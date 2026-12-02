@@ -8,7 +8,7 @@ PROMPT = """너는 여행 영상에서 사람들이 "가고 싶은 곳"을 정�
 (예: "타큐슈"는 "기타큐슈", "천주공항"은 "청주공항", "약기카레"는 "야키카레").
 오타는 문맥으로 바로잡아라.
 {video_rule}
-영상에 나온 장소를 모두 찾아 JSON 하나로만 답하라. 형식:
+{task}
 {{
   "places": [
     {{
@@ -37,6 +37,15 @@ PROMPT = """너는 여행 영상에서 사람들이 "가고 싶은 곳"을 정�
 === 영상 ===
 {video_text}
 """
+
+TASK_ALL = "영상에 나온 장소를 모두 찾아 JSON 하나로만 답하라. 형식:"
+
+TASK_MISSED = """아래 장소는 이미 찾았다.
+{found}
+영상과 자막을 처음부터 끝까지 다시 보고, 이 목록에 없는 장소만 찾아 JSON 하나로만 답하라.
+먹은 음식, 마신 술, 들른 가게, 구경한 곳은 가게 이름을 몰라도 각각 하나의 장소로 넣어라.
+한 문장에 장소가 둘이면 (예: "라멘 먹고 타워에서 야경 보기") 따로 나눠라.
+더 없으면 places를 빈 목록으로 답하라. 형식:"""
 
 VIDEO_RULE = """
 영상도 함께 주어진다. 가게 이름이 말로는 안 나와도 화면 자막이나 간판에 나오면 그 이름으로 name과
@@ -87,9 +96,24 @@ def parse_places_json(text: str) -> list[dict]:
 
 
 def extract_places(video_text: str, youtube_id: str | None = None) -> list[dict]:
+    return _ask_places(TASK_ALL, video_text, youtube_id)
+
+
+def find_missed(video_text: str, found: list[dict], youtube_id: str | None = None) -> list[dict]:
+    # 한 번에 다 찾으라고 하면 몇 곳씩 빠져서, 찾은 목록을 보여 주고 빠진 곳만 다시 물어봄
+    lines = []
+    for c in found:
+        t = c.get("time_sec")
+        when = f"{t // 60}:{t % 60:02d}" if isinstance(t, int) else "시간 모름"
+        lines.append(f"- {c.get('name') or c.get('area') or '이름 없음'} ({when}): {', '.join(c.get('reasons') or [])}")
+    task = TASK_MISSED.format(found="\n".join(lines) or "(없음)")
+    return _ask_places(task, video_text, youtube_id)
+
+
+def _ask_places(task: str, video_text: str, youtube_id: str | None) -> list[dict]:
     from google.genai import types
 
-    prompt = PROMPT.format(video_text=video_text, video_rule=VIDEO_RULE if youtube_id else "")
+    prompt = PROMPT.format(task=task, video_text=video_text, video_rule=VIDEO_RULE if youtube_id else "")
     parts = [types.Part(text=prompt)]
     if youtube_id:
         url = f"https://www.youtube.com/watch?v={youtube_id}"

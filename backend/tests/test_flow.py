@@ -79,6 +79,8 @@ def test_parse_llm_json_with_code_fence():
 def test_full_flow(monkeypatch):
     monkeypatch.setattr(sources, "fetch_video_text", lambda url: FAKE_VIDEO)
     monkeypatch.setattr(extract, "extract_places", lambda text, youtube_id=None: extract.parse_places_json(FAKE_LLM))
+    # 다시 찾기에서 이미 있는 스시로가 또 나와도 하나로 합쳐져야 함
+    monkeypatch.setattr(extract, "find_missed", lambda text, found, youtube_id=None: [{"name": "스시로 고쿠라점"}])
     monkeypatch.setattr(places, "search_place", fake_search)
     monkeypatch.setattr(places, "get_place", fake_get_place)
 
@@ -157,3 +159,14 @@ def test_generic_names_are_cleared():
     assert raw[1]["name"] is None
     assert raw[2]["name"] == "야키니쿠 아지 이치방 쇼짱"
     assert raw[3]["name"] == "스시로"
+
+
+def test_merge_missed_keeps_new_places():
+    from app import pipeline
+    raw = [{"name": "모지코역", "time_sec": 58, "reasons": ["인생샷"]},
+           {"name": None, "time_sec": 60, "reasons": ["맥주 한잔"]}]
+    extra = [{"name": None, "time_sec": 58, "reasons": ["야키카레"]},
+             {"name": None, "time_sec": 61, "reasons": ["맥주 한잔 하기 좋음"]},
+             {"name": "모지코 역", "time_sec": 58}]
+    merged = pipeline.merge_missed(raw, extra)
+    assert len(merged) == 3 and merged[2]["reasons"] == ["야키카레"]
