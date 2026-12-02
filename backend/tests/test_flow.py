@@ -144,3 +144,16 @@ def test_fill_names_from_scene(monkeypatch):
     pipeline.fill_names(raw, "3aC9jRjOZSk")
     assert asked == [60]
     assert raw[0]["name"] == "뉴로바타 카타나쇼쿠도" and raw[0]["evidence"].startswith("화면:")
+
+
+def test_generic_names_are_cleared():
+    from app import pipeline
+    raw = [{"name": "고쿠라역 이자카야", "area": None, "time_sec": 60},
+           {"name": "모지코 카페", "area": "기타큐슈 모지코"},
+           {"name": "야키니쿠 아지 이치방 쇼짱", "area": "고쿠라"},
+           {"name": "스시로", "area": "고쿠라역 근처"}]
+    pipeline.clear_generic_names(raw)
+    assert raw[0]["name"] is None and raw[0]["area"] == "고쿠라역 이자카야"
+    assert raw[1]["name"] is None
+    assert raw[2]["name"] == "야키니쿠 아지 이치방 쇼짱"
+    assert raw[3]["name"] == "스시로"

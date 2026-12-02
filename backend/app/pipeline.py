@@ -56,6 +56,29 @@ def fix_times(raw: list[dict], segments: list) -> None:
             c["time_sec"] = int(best.start)
 
 
+GENERIC_WORDS = ("이자카야", "맛집", "식당", "음식점", "술집", "카페", "가게",
+                 "라멘집", "초밥집", "스시집", "고깃집", "야키니쿠집", "빵집")
+
+
+def is_generic_name(name: str | None, area: str | None = None) -> bool:
+    # "고쿠라역 이자카야"처럼 위치와 종류만 있는 이름은 가게 이름으로 보지 않음
+    n = (name or "").strip()
+    for w in GENERIC_WORDS:
+        if n.endswith(w):
+            rest = n[: -len(w)].strip()
+            return not rest or rest.endswith(("역", "근처", "앞")) or bool(area and rest in area)
+    return False
+
+
+def clear_generic_names(raw: list[dict]) -> None:
+    # 모델이 규칙을 안 지키고 일반 이름을 넣는 경우가 있어서, 비워 두고 화면 다시 보기로 넘김
+    for c in raw:
+        if is_generic_name(c.get("name"), c.get("area")):
+            c["area"] = c.get("area") or c["name"]
+            c["name"] = None
+            c["name_local"] = None
+
+
 def fill_names(raw: list[dict], youtube_id: str) -> None:
     targets = [c for c in raw if not c.get("name") and isinstance(c.get("time_sec"), int)]
 
@@ -79,6 +102,7 @@ def analyze(url: str, use_video: bool = False) -> list[dict]:
     yt_id = vt.video_id if use_video and vt.platform == "youtube" else None
     raw = extract.extract_places(vt.as_prompt_text(), youtube_id=yt_id)
     fix_times(raw, vt.segments)
+    clear_generic_names(raw)
     if yt_id:
         fill_names(raw, yt_id)
     return build_candidates(raw)
