@@ -1,0 +1,79 @@
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+
+// 서버 주소는 실행할 때 --dart-define=API_URL=... 로 바꿀 수 있음
+const apiUrl = String.fromEnvironment('API_URL', defaultValue: 'http://127.0.0.1:8000');
+
+class ApiError implements Exception {
+  ApiError(this.message, [this.status]);
+  final String message;
+  final int? status;
+
+  @override
+  String toString() => message;
+}
+
+class Api {
+  Api([http.Client? client]) : _client = client ?? http.Client();
+  final http.Client _client;
+
+  Uri _uri(String path) => Uri.parse('$apiUrl$path');
+
+  Future<dynamic> _get(String path) async {
+    return _decode(await _client.get(_uri(path)));
+  }
+
+  Future<dynamic> _post(String path, [Map<String, dynamic>? body]) async {
+    final res = await _client.post(
+      _uri(path),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode(body ?? {}),
+    );
+    return _decode(res);
+  }
+
+  dynamic _decode(http.Response res) {
+    dynamic data;
+    try {
+      data = jsonDecode(utf8.decode(res.bodyBytes));
+    } on FormatException {
+      data = null;
+    }
+    if (res.statusCode >= 400) {
+      final detail = data is Map ? data['detail'] : null;
+      throw ApiError(detail?.toString() ?? '서버 오류 (${res.statusCode})', res.statusCode);
+    }
+    return data;
+  }
+
+  Future<Map<String, dynamic>> createMap() async {
+    return Map<String, dynamic>.from(await _post('/maps'));
+  }
+
+  Future<Map<String, dynamic>?> getMap(String mapId) async {
+    try {
+      return Map<String, dynamic>.from(await _get('/maps/$mapId'));
+    } on ApiError catch (e) {
+      if (e.status == 404) return null;
+      rethrow;
+    }
+  }
+
+  Future<Map<String, dynamic>> analyze(String mapId, String url, bool useVideo) async {
+    final data = await _post('/maps/$mapId/analyze', {'url': url, 'use_video': useVideo});
+    return Map<String, dynamic>.from(data);
+  }
+
+  Future<Map<String, dynamic>> getJob(String jobId) async {
+    return Map<String, dynamic>.from(await _get('/jobs/$jobId'));
+  }
+
+  Future<List<dynamic>> savePins(String mapId, String jobId, List<int> cids) async {
+    return List<dynamic>.from(await _post('/maps/$mapId/pins', {'job_id': jobId, 'cids': cids}));
+  }
+
+  Future<List<dynamic>> listPins(String mapId) async {
+    return List<dynamic>.from(await _get('/maps/$mapId/pins'));
+  }
+}
