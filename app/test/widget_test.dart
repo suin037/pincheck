@@ -1,30 +1,38 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
-
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
-
-import 'package:pincheck/main.dart';
+import 'package:pincheck/candidate_tile.dart';
+import 'package:pincheck/models.dart';
 
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const MyApp());
+  test('서버 후보 JSON을 화면용으로 바꾼다', () {
+    final c = Candidate.fromJson({
+      'cid': 0,
+      'name': null,
+      'reasons': ['야키카레'],
+      'time_sec': 65,
+      'default_selected': true,
+      'place_is_guess': true,
+      'place': {'display_name': '베어 프루츠', 'address': '기타큐슈 모지코'},
+    });
+    expect(c.title, '베어 프루츠');
+    expect(c.address, '기타큐슈 모지코');
+    expect(c.isGuess, isTrue);
+    expect(formatTime(c.timeSec!), '1:05');
+  });
 
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
-
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
-    await tester.pump();
-
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
+  testWidgets('후보에 이름과 가고 싶은 이유가 보인다', (tester) async {
+    final c = Candidate.fromJson({
+      'cid': 1,
+      'name': '뉴로바타 카타나쇼쿠도',
+      'reasons': ['로바타야키를 눈앞에서 구워 줌'],
+      'default_selected': true,
+      'place': null,
+    });
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(body: CandidateTile(candidate: c, selected: true, onChanged: (_) {})),
+    ));
+    expect(find.text('뉴로바타 카타나쇼쿠도'), findsOneWidget);
+    expect(find.text('· 로바타야키를 눈앞에서 구워 줌'), findsOneWidget);
+    expect(find.text('지도에서 위치를 찾지 못했어요'), findsOneWidget);
   });
 }
