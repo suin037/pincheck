@@ -50,7 +50,28 @@ python -m pytest -q
 ```
 외부 API 없이 전체 흐름(지도 생성 → 분석 → 후보 → 핀 저장 → Check)을 확인한다.
 
-## 2. API 흐름
+## 2. 앱 실행 (Chrome)
+
+Flutter SDK가 필요하다(`flutter doctor`에서 Flutter, Chrome 항목 확인). 서버를 먼저 켜 둔 상태에서:
+
+```powershell
+cd app
+flutter pub get
+flutter run -d chrome
+```
+
+앱은 기본으로 `http://127.0.0.1:8000` 서버를 부른다. 다른 주소의 서버를 쓰려면:
+```powershell
+flutter run -d chrome --dart-define=API_URL=https://서버주소
+```
+
+앱 테스트:
+```powershell
+cd app
+flutter test
+```
+
+## 3. API 흐름
 
 | 순서 | 요청 | 설명 |
 |---|---|---|
@@ -61,10 +82,11 @@ python -m pytest -q
 | 5 | `GET /maps/{map_id}/pins` | 지도에 그릴 핀 |
 | 6 | `POST /maps/{map_id}/check` | 출발 전 확인 (유효 / 종료 / 변경 / 확인 불가) |
 
-## 3. 진행 상황
+## 4. 진행 상황
 - [x] Pin: 유튜브 자막·인스타 캡션 → LLM 추출 → Places 위치
 - [x] Pin: 화면 자막 읽기 (이름 없는 후보만, 자막 시간 앞뒤 장면을 Gemini에 다시 보여 줌)
 - [x] Check 1단계: Places 영업 상태 (장소 ID로 정확히 재조회)
-- [ ] Flutter 앱: 링크 입력, 후보 선택, 지도
+- [x] Flutter 앱: 링크 입력, 분석 대기, 후보 선택, 저장한 곳 목록
+- [ ] Flutter 앱: 지도에 핀 표시, 출발 전 확인 버튼
 - [ ] Check 2단계: 가게 페이지 글과 저장 이유 대조
 - [ ] 공유 메뉴로 링크 받기, 서버 배포, APK
