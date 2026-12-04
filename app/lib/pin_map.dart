@@ -13,8 +13,36 @@ class PinMap extends StatefulWidget {
   State<PinMap> createState() => _PinMapState();
 }
 
+// 웹 지도는 기본 핀 색 지정(defaultMarkerWithHue)이 안 먹어서 상태별 핀 그림을 씀
+const _pinFiles = <String?, String>{
+  null: 'unchecked',
+  '유효': 'valid',
+  '변경': 'changed',
+  '종료': 'closed',
+  '확인 불가': 'unknown',
+};
+
 class _PinMapState extends State<PinMap> {
   GoogleMapController? _controller;
+  Map<String?, BitmapDescriptor> _icons = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _loadIcons();
+  }
+
+  Future<void> _loadIcons() async {
+    final icons = <String?, BitmapDescriptor>{};
+    for (final e in _pinFiles.entries) {
+      icons[e.key] = await BitmapDescriptor.asset(
+        const ImageConfiguration(),
+        'assets/pins/${e.value}.png',
+        width: 30,
+      );
+    }
+    if (mounted) setState(() => _icons = icons);
+  }
 
   List<Pin> get _placed => widget.pins.where((p) => p.hasPosition).toList();
 
@@ -69,7 +97,11 @@ class _PinMapState extends State<PinMap> {
           Marker(
             markerId: MarkerId(p.id),
             position: LatLng(p.lat!, p.lng!),
-            infoWindow: InfoWindow(title: p.name, snippet: p.reasons.join(', ')),
+            icon: _icons[p.checkStatus] ?? BitmapDescriptor.defaultMarker,
+            infoWindow: InfoWindow(
+              title: p.checkStatus == null ? p.name : '${p.name} · ${p.checkStatus}',
+              snippet: p.reasons.join(', '),
+            ),
           ),
       },
       onMapCreated: (c) {

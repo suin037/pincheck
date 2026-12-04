@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'api.dart';
 import 'candidate_tile.dart';
 import 'models.dart';
 import 'pin_map.dart';
+import 'status_badge.dart';
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
@@ -28,6 +30,7 @@ class _HomePageState extends State<HomePage> {
   final Set<int> _chosen = {};
   List<Pin> _pins = [];
   int _tab = 0;
+  bool _checking = false;
 
   @override
   void initState() {
@@ -130,6 +133,21 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
+  // 저장한 곳마다 지금도 갈 수 있는지 서버에서 확인하고 결과를 다시 불러옴
+  Future<void> _check() async {
+    setState(() => _checking = true);
+    try {
+      await _api.runCheck(_mapId!);
+      await _loadPins();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('확인하지 못했어요: $e')));
+      }
+    } finally {
+      if (mounted) setState(() => _checking = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -207,9 +225,26 @@ class _HomePageState extends State<HomePage> {
   }
 
   Widget _mapView(BuildContext context) {
+    final small = Theme.of(context).textTheme.bodySmall;
+
     return Column(
       children: [
         Expanded(flex: 3, child: PinMap(pins: _pins)),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+          child: Row(
+            children: [
+              Expanded(child: Text('저장한 곳 ${_pins.length}곳')),
+              FilledButton.icon(
+                onPressed: _checking || _pins.isEmpty || _mapId == null ? null : _check,
+                icon: _checking
+                    ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Icon(Icons.fact_check_outlined),
+                label: const Text('출발 전 확인'),
+              ),
+            ],
+          ),
+        ),
         Expanded(
           flex: 2,
           child: _pins.isEmpty
@@ -218,8 +253,28 @@ class _HomePageState extends State<HomePage> {
                   children: [
                     for (final p in _pins)
                       ListTile(
-                        title: Text(p.name),
-                        subtitle: Text([...p.reasons, if (p.address != null) p.address!].join('\n')),
+                        title: Row(
+                          children: [
+                            Expanded(child: Text(p.name)),
+                            StatusBadge(status: p.checkStatus),
+                          ],
+                        ),
+                        subtitle: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            for (final r in p.reasons) Text('· $r'),
+                            if (p.address != null) Text(p.address!, style: small),
+                            if (p.checkStatus != null && p.checkNote != null)
+                              Text(p.checkNote!, style: small?.copyWith(color: statusColors[p.checkStatus])),
+                          ],
+                        ),
+                        trailing: p.checkSource == null
+                            ? null
+                            : IconButton(
+                                icon: const Icon(Icons.open_in_new),
+                                tooltip: '구글 지도에서 보기',
+                                onPressed: () => launchUrl(Uri.parse(p.checkSource!)),
+                              ),
                       ),
                   ],
                 ),
