@@ -76,4 +76,8 @@ class Api {
   Future<List<dynamic>> listPins(String mapId) async {
     return List<dynamic>.from(await _get('/maps/$mapId/pins'));
   }
+
+  Future<List<dynamic>> runCheck(String mapId) async {
+    return List<dynamic>.from(await _post('/maps/$mapId/check'));
+  }
 }

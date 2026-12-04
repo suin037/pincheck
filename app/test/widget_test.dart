@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pincheck/candidate_tile.dart';
 import 'package:pincheck/models.dart';
+import 'package:pincheck/status_badge.dart';
 
 void main() {
   test('서버 후보 JSON을 화면용으로 바꾼다', () {
@@ -26,6 +27,34 @@ void main() {
     expect(a.hasPosition, isTrue);
     expect(a.lat, 33.88);
     expect(b.hasPosition, isFalse);
+  });
+
+  test('확인 결과에 안내 문구와 출처를 붙인다', () {
+    final p = Pin.fromJson({
+      'id': 'a',
+      'name': '스시로',
+      'check_status': '유효',
+      'check_detail': {'source': 'https://maps.google.com/?cid=1'},
+      'place': {'short_address': '고쿠라키타구 교마치', 'address': '긴 주소'},
+    });
+    expect(p.address, '고쿠라키타구 교마치');
+    expect(p.checkNote, '지금 영업 중이에요');
+    expect(p.checkSource, 'https://maps.google.com/?cid=1');
+
+    final changed = Pin.fromJson({
+      'id': 'b',
+      'name': '카레혼포',
+      'check_status': '변경',
+      'check_detail': {'reason': '저장할 때와 영업시간이 달라졌다'},
+    });
+    expect(changed.checkNote, '저장할 때와 영업시간이 달라졌다');
+  });
+
+  testWidgets('상태 배지는 확인 결과가 있을 때만 보인다', (tester) async {
+    await tester.pumpWidget(const MaterialApp(
+      home: Scaffold(body: Column(children: [StatusBadge(status: '종료'), StatusBadge(status: null)])),
+    ));
+    expect(find.text('종료'), findsOneWidget);
   });
 
   testWidgets('후보에 이름과 가고 싶은 이유가 보인다', (tester) async {

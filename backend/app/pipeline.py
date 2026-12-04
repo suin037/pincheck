@@ -13,6 +13,11 @@ def _find(c: dict) -> tuple[dict | None, str | None]:
         return None, str(e)[:200]
 
 
+def _is_region(place: dict | None) -> bool:
+    # 도시나 동네가 잡히면 영업 상태가 없어서 Check를 할 수 없으니 처음부터 체크하지 않음
+    return place is not None and not place.get("business_status")
+
+
 def build_candidates(raw: list[dict]) -> list[dict]:
     with ThreadPoolExecutor(max_workers=6) as ex:
         found = list(ex.map(_find, raw))
@@ -28,7 +33,7 @@ def build_candidates(raw: list[dict]) -> list[dict]:
             "needs_name_check": no_name,
             # 이름 없이 찾은 장소는 틀릴 수 있어서 추정으로 표시
             "place_is_guess": no_name and place is not None,
-            "default_selected": c.get("category") not in NOT_DEFAULT,
+            "default_selected": c.get("category") not in NOT_DEFAULT and not _is_region(place),
         })
     return out
 

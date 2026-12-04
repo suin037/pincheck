@@ -170,3 +170,14 @@ def test_merge_missed_keeps_new_places():
              {"name": "모지코 역", "time_sec": 58}]
     merged = pipeline.merge_missed(raw, extra)
     assert len(merged) == 3 and merged[2]["reasons"] == ["야키카레"]
+
+
+def test_region_is_not_selected_by_default(monkeypatch):
+    from app import pipeline
+    city = {"place_id": "c1", "display_name": "시모노세키시", "business_status": None}
+    monkeypatch.setattr(places, "search_place", lambda q: city if "시모노세키" in q else fake_search(q))
+    cands = pipeline.build_candidates([
+        {"name": "시모노세키", "category": "sight", "reasons": ["자전거길"]},
+        {"name": "스시로", "name_local": "スシロー", "category": "food"},
+    ])
+    assert [c["default_selected"] for c in cands] == [False, True]
