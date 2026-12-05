@@ -44,6 +44,16 @@ python try_link.py "https://www.youtube.com/shorts/3aC9jRjOZSk" --video   # 유�
 python check_speed.py gemini-3.5-flash-lite gemini-3.8-flash
 ```
 
+### 출발 전 확인 바로 해 보기
+```powershell
+python try_check.py 지도id
+```
+저장한 곳마다 결과(유효 / 종료 / 변경 / 확인 불가), 판단 문장, 확인 방법(홈페이지 / 검색), 근거 원문, 출처가 나온다.
+
+Check는 두 단계로 확인한다.
+1. Places 영업 상태: 폐업이면 종료, 임시 휴업이면 변경.
+2. 영업 중이면 가고 싶은 이유를 확인: 가게 홈페이지 글을 가져와(requests, BeautifulSoup) Gemini가 저장한 이유와 대조한다. 홈페이지가 없거나 답을 못 찾으면 Gemini 구글 검색으로 공식 SNS와 예약 사이트를 찾아본다.
+
 ### 테스트
 ```powershell
 python -m pytest -q
@@ -96,5 +106,5 @@ flutter test
 - [x] Flutter 앱: 링크 입력, 분석 대기, 후보 선택, 저장한 곳 목록
 - [x] Flutter 앱: 지도에 핀 표시 (찾기 / 지도 탭)
 - [x] Flutter 앱: 출발 전 확인 버튼, 상태 배지(유효 / 종료 / 변경 / 확인 불가), 상태별 핀 색, 구글 지도 링크
-- [ ] Check 2단계: 가게 페이지 글과 저장 이유 대조
+- [x] Check 2단계: 가게 홈페이지 글과 저장 이유 대조, 홈페이지가 없으면 검색으로 보완
 - [ ] 공유 메뉴로 링크 받기, 서버 배포, APK
