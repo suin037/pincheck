@@ -36,6 +36,15 @@ class Api {
     return _decode(res);
   }
 
+  Future<dynamic> _put(String path, Map<String, dynamic> body) async {
+    final res = await _client.put(
+      _uri(path),
+      headers: {..._headers, 'Content-Type': 'application/json'},
+      body: jsonEncode(body),
+    );
+    return _decode(res);
+  }
+
   dynamic _decode(http.Response res) {
     dynamic data;
     try {
@@ -72,8 +81,13 @@ class Api {
     return Map<String, dynamic>.from(await _get('/jobs/$jobId'));
   }
 
-  Future<List<dynamic>> savePins(String mapId, String jobId, List<int> cids) async {
-    return List<dynamic>.from(await _post('/maps/$mapId/pins', {'job_id': jobId, 'cids': cids}));
+  Future<List<dynamic>> savePins(String mapId, String jobId, List<int> cids, {String? by, String? byId}) async {
+    final body = {'job_id': jobId, 'cids': cids, 'by': by, 'by_id': byId};
+    return List<dynamic>.from(await _post('/maps/$mapId/pins', body));
+  }
+
+  Future<void> setMember(String mapId, String memberId, String name) async {
+    await _put('/maps/$mapId/members/$memberId', {'name': name});
   }
 
   Future<List<dynamic>> listPins(String mapId) async {

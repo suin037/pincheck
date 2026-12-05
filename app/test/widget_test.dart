@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pincheck/candidate_tile.dart';
+import 'package:pincheck/invite.dart';
 import 'package:pincheck/models.dart';
 import 'package:pincheck/status_badge.dart';
 
@@ -48,6 +49,13 @@ void main() {
       'check_detail': {'reason': '저장할 때와 영업시간이 달라졌다'},
     });
     expect(changed.checkNote, '저장할 때와 영업시간이 달라졌다');
+  });
+
+  test('초대 링크나 지도 코드에서 지도 id를 꺼낸다', () {
+    expect(parseMapCode('https://pincheck.netlify.app/?map=3da75e00'), '3da75e00');
+    expect(parseMapCode(' 3DA75E00 '), '3da75e00');
+    expect(parseMapCode('https://www.youtube.com/shorts/3aC9jRjOZSk'), isNull);
+    expect(inviteLink('3da75e00'), '3da75e00');
   });
 
   testWidgets('상태 배지는 확인 결과가 있을 때만 보인다', (tester) async {

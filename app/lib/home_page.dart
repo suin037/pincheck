@@ -1,9 +1,13 @@
+import 'dart:math';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'api.dart';
 import 'candidate_tile.dart';
+import 'invite.dart';
 import 'models.dart';
 import 'pin_map.dart';
 import 'status_badge.dart';
@@ -20,6 +24,8 @@ class _HomePageState extends State<HomePage> {
   final _link = TextEditingController();
 
   String? _mapId;
+  String? _nickname;
+  String? _memberId;
   bool _useVideo = true;
   bool _busy = false;
   String? _message;
@@ -44,19 +50,101 @@ class _HomePageState extends State<HomePage> {
     super.dispose();
   }
 
-  // 지도 id를 기기에 기억해 두고, 없거나 서버에서 사라졌으면 새로 만듦
+  // 초대 링크로 들어왔으면 그 지도, 아니면 기기에 기억한 지도를 열고, 없으면 새로 만듦
   Future<void> _loadMap() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      var id = prefs.getString('map_id');
+      _nickname = prefs.getString('nickname');
+      // 이름은 바뀔 수 있어서, 저장한 사람은 기기마다 만든 id로 구분
+      _memberId = prefs.getString('member_id');
+      if (_memberId == null) {
+        _memberId = List.generate(8, (_) => Random.secure().nextInt(16).toRadixString(16)).join();
+        await prefs.setString('member_id', _memberId!);
+      }
+      final invited = invitedMapId();
+      var id = invited ?? prefs.getString('map_id');
       if (id == null || await _api.getMap(id) == null) {
         id = (await _api.createMap())['id'].toString();
-        await prefs.setString('map_id', id);
+      } else if (invited != null) {
+        _toast('친구 지도에 들어왔어요. 같이 저장해 보세요');
+        _tab = 1;
       }
+      await prefs.setString('map_id', id);
       _mapId = id;
       await _loadPins();
     } catch (e) {
       setState(() => _error = '서버에 연결하지 못했어요 ($apiUrl)\n$e');
+    }
+  }
+
+  void _toast(String msg) {
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+  }
+
+  Future<String?> _askText(String title, String hint, {String? initial}) {
+    final c = TextEditingController(text: initial);
+    return showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(title),
+        content: TextField(controller: c, autofocus: true, decoration: InputDecoration(hintText: hint)),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('취소')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, c.text.trim()), child: const Text('확인')),
+        ],
+      ),
+    );
+  }
+
+  // 같이 쓰는 지도에서 누가 저장했는지 보이게 이름을 한 번 받아 둠
+  Future<void> _askNickname() async {
+    final name = await _askText('지도에 보일 내 이름', '예: 수인', initial: _nickname);
+    if (name == null || name.isEmpty) return;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('nickname', name);
+    setState(() => _nickname = name);
+    if (_mapId != null && _memberId != null) {
+      try {
+        await _api.setMember(_mapId!, _memberId!, name);
+        await _loadPins();
+      } catch (_) {
+        _toast('이름을 지도에 반영하지 못했어요');
+      }
+    }
+  }
+
+  Future<void> _copyInvite() async {
+    if (_mapId == null) return;
+    await Clipboard.setData(ClipboardData(text: inviteLink(_mapId!)));
+    _toast('초대 링크를 복사했어요. 같이 갈 친구에게 보내 주세요');
+  }
+
+  Future<void> _joinMap() async {
+    final text = await _askText('초대받은 지도 열기', '친구가 보낸 링크나 지도 코드');
+    if (text == null || text.isEmpty) return;
+    final id = parseMapCode(text);
+    if (id == null || await _api.getMap(id) == null) {
+      _toast('지도를 찾지 못했어요. 링크를 다시 확인해 주세요');
+      return;
+    }
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('map_id', id);
+    setState(() {
+      _mapId = id;
+      _tab = 1;
+    });
+    await _loadPins();
+    _toast('친구 지도에 들어왔어요');
+  }
+
+  Future<void> _menu(String item) async {
+    switch (item) {
+      case 'invite':
+        await _copyInvite();
+      case 'join':
+        await _joinMap();
+      case 'name':
+        await _askNickname();
     }
   }
 
@@ -114,9 +202,10 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> _save() async {
     if (_jobId == null || _chosen.isEmpty) return;
+    if (_nickname == null) await _askNickname();
     setState(() => _busy = true);
     try {
-      await _api.savePins(_mapId!, _jobId!, _chosen.toList());
+      await _api.savePins(_mapId!, _jobId!, _chosen.toList(), by: _nickname, byId: _memberId);
       final n = _chosen.length;
       setState(() {
         _candidates = [];
@@ -151,11 +240,27 @@ class _HomePageState extends State<HomePage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('PinCheck')),
+      appBar: AppBar(
+        title: const Text('PinCheck'),
+        actions: [
+          PopupMenuButton<String>(
+            onSelected: _menu,
+            itemBuilder: (_) => const [
+              PopupMenuItem(value: 'invite', child: Text('친구 초대 링크 복사')),
+              PopupMenuItem(value: 'join', child: Text('초대받은 지도 열기')),
+              PopupMenuItem(value: 'name', child: Text('내 이름 바꾸기')),
+            ],
+          ),
+        ],
+      ),
       body: _tab == 0 ? _findView(context) : _mapView(context),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _tab,
-        onDestinationSelected: (i) => setState(() => _tab = i),
+        onDestinationSelected: (i) {
+          setState(() => _tab = i);
+          // 친구가 그사이 저장한 곳도 보이게 지도 탭을 열 때마다 다시 불러옴
+          if (i == 1 && _mapId != null) _loadPins();
+        },
         destinations: [
           const NavigationDestination(icon: Icon(Icons.search), label: '찾기'),
           NavigationDestination(icon: const Icon(Icons.map_outlined), label: '지도 ${_pins.length}'),
@@ -264,6 +369,7 @@ class _HomePageState extends State<HomePage> {
                           children: [
                             for (final r in p.reasons) Text('· $r'),
                             if (p.address != null) Text(p.address!, style: small),
+                            if (p.savedBy != null) Text('${p.savedBy} 저장', style: small),
                             if (p.checkStatus != null && p.checkNote != null)
                               Text(p.checkNote!, style: small?.copyWith(color: statusColors[p.checkStatus])),
                           ],

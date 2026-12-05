@@ -48,6 +48,7 @@ class Pin {
     this.checkStatus,
     this.checkNote,
     this.checkSource,
+    this.savedBy,
   });
 
   final String id;
@@ -59,6 +60,7 @@ class Pin {
   final String? checkStatus;
   final String? checkNote;
   final String? checkSource;
+  final String? savedBy;
 
   bool get hasPosition => lat != null && lng != null;
 
@@ -76,6 +78,7 @@ class Pin {
       checkStatus: status,
       checkNote: detail?['reason'] as String? ?? statusNote(status),
       checkSource: detail?['source'] as String? ?? place?['maps_url'] as String?,
+      savedBy: j['saved_by'] as String?,
     );
   }
 }
