@@ -20,3 +20,4 @@ app/.dart_tool/
 app/.flutter-plugins*
 app/android/local.properties
 app/android/key.properties
+app/android/build/
