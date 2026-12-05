@@ -1,8 +1,14 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- 서버(분석, 저장, 확인)와 지도를 쓰려면 배포용 앱에도 인터넷 권한이 필요함 -->
+    <uses-permission android:name="android.permission.INTERNET"/>
     <application
-        android:label="pincheck"
+        android:label="PinCheck"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
+        <!-- 지도 키는 android/local.properties의 MAPS_API_KEY에서 넣음 -->
+        <meta-data
+            android:name="com.google.android.geo.API_KEY"
+            android:value="${MAPS_API_KEY}"/>
         <activity
             android:name=".MainActivity"
             android:exported="true"
