@@ -20,14 +20,17 @@ class Api {
 
   Uri _uri(String path) => Uri.parse('$apiUrl$path');
 
+  // ngrok 무료 주소는 브라우저 요청 앞에 경고 페이지를 띄워서, 이 헤더로 건너뜀
+  static const _headers = {'ngrok-skip-browser-warning': '1'};
+
   Future<dynamic> _get(String path) async {
-    return _decode(await _client.get(_uri(path)));
+    return _decode(await _client.get(_uri(path), headers: _headers));
   }
 
   Future<dynamic> _post(String path, [Map<String, dynamic>? body]) async {
     final res = await _client.post(
       _uri(path),
-      headers: {'Content-Type': 'application/json'},
+      headers: {..._headers, 'Content-Type': 'application/json'},
       body: jsonEncode(body ?? {}),
     );
     return _decode(res);
