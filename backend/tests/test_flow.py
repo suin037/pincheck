@@ -218,3 +218,17 @@ def test_summary_with_japanese_is_rewritten(monkeypatch):
     monkeypatch.setattr(extract, "_generate", lambda contents, cfg: type("R", (), {"text": "추천 메뉴에 야키카레가 있다"})())
     assert verify.korean_summary("お勧めメニュー에 焼きカレー가 있다") == "추천 메뉴에 야키카레가 있다"
     assert verify.korean_summary("이미 한국어 문장") == "이미 한국어 문장"
+
+
+def test_youtube_continues_when_ytdlp_is_blocked(monkeypatch):
+    def blocked(url):
+        raise RuntimeError("Sign in to confirm you're not a bot")
+    monkeypatch.setattr(sources, "_ytdlp_info", blocked)
+    monkeypatch.setattr(sources, "_youtube_transcript", lambda vid: [])
+    vt = sources.fetch_video_text("https://www.youtube.com/shorts/3aC9jRjOZSk")
+    assert vt.video_id == "3aC9jRjOZSk" and vt.segments == []
+
+
+def test_busy_error_is_friendly():
+    from app import pipeline
+    assert "다시 해 주세요" in pipeline.friendly_error(RuntimeError("503 UNAVAILABLE"))

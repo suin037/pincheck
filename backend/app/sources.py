@@ -1,3 +1,4 @@
+import re
 from dataclasses import dataclass, field
 from urllib.parse import urlparse
 
@@ -64,10 +65,20 @@ def _youtube_transcript(video_id: str) -> list[Segment]:
     return [Segment(start=s.start, text=s.text) for s in fetched]
 
 
+YOUTUBE_ID = re.compile(r"(?:v=|youtu\.be/|shorts/)([\w-]{11})")
+
+
 def fetch_video_text(url: str) -> VideoText:
     url = clean_url(url)
     platform = detect_platform(url)
-    info = _ytdlp_info(url)
+    try:
+        info = _ytdlp_info(url)
+    except Exception:
+        # 클라우드 서버에서는 YouTube가 요청을 막을 수 있어서, 유튜브는 영상 id만 뽑아 Gemini 영상 보기로 계속함
+        m = YOUTUBE_ID.search(url)
+        if platform != "youtube" or not m:
+            raise
+        info = {"id": m.group(1)}
     vt = VideoText(
         url=url,
         platform=platform,

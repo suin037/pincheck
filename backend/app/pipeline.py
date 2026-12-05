@@ -143,4 +143,14 @@ def run_pin_job(job_id: str, url: str, use_video: bool = False) -> None:
     try:
         db.finish_job(job_id, candidates=analyze(url, use_video))
     except Exception as e:
-        db.finish_job(job_id, error=f"{type(e).__name__}: {str(e)[:300]}")
+        db.finish_job(job_id, error=friendly_error(e))
+
+
+def friendly_error(e: Exception) -> str:
+    text = f"{type(e).__name__}: {e}"
+    # 여러 사람이 동시에 쓰면 Gemini 무료 한도에 걸려서, 다시 하면 되는 경우를 따로 안내
+    if any(code in text for code in ("429", "503", "RESOURCE_EXHAUSTED", "UNAVAILABLE")):
+        return "지금 분석하는 사람이 많아요. 1분쯤 뒤에 다시 해 주세요."
+    if "Unsupported URL" in text or "is not a valid URL" in text:
+        return "이 링크는 아직 분석할 수 없어요. 유튜브나 인스타그램 링크를 넣어 주세요."
+    return text[:300]
