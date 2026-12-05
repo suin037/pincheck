@@ -1,3 +1,6 @@
+import re
+from urllib.parse import parse_qs, unquote_plus, urlparse
+
 import requests
 
 from . import config
@@ -44,10 +47,34 @@ def _to_result(p: dict) -> dict:
 CATEGORY_WORD = {"food": "맛집", "cafe": "카페", "bar": "이자카야", "shop": "가게"}
 
 
+MAPS_LINK = re.compile(r"https?://(maps\.app\.goo\.gl|goo\.gl/maps|(www\.)?google\.[a-z.]+/maps)\S*")
+
+
+def is_maps_link(text: str | None) -> bool:
+    return bool(text and MAPS_LINK.match(text.strip()))
+
+
+def resolve_maps_link(url: str) -> dict:
+    # 유튜버가 설명란에 단 구글 지도 짧은 링크를 따라가면 주소에 가게 이름과 좌표가 들어 있음
+    r = requests.get(url.strip(), allow_redirects=True, timeout=10, stream=True,
+                     headers={"User-Agent": "Mozilla/5.0"})
+    final = r.url
+    r.close()
+    name = re.search(r"/maps/place/([^/@?]+)", final)
+    pos = re.search(r"@(-?\d+\.\d+),(-?\d+\.\d+)", final)
+    q = parse_qs(urlparse(final).query).get("q", [None])[0]
+    return {
+        "name": unquote_plus(name.group(1)) if name else q,
+        "lat": float(pos.group(1)) if pos else None,
+        "lng": float(pos.group(2)) if pos else None,
+    }
+
+
 def build_query(c: dict) -> str:
     name = c.get("name_local") or c.get("name")
+    address = None if is_maps_link(c.get("address")) else c.get("address")
     if name:
-        parts = [name, c.get("area"), c.get("address")]
+        parts = [name, c.get("area"), address]
     else:
         # 이름이 없으면 지역만으로 찾을 때 역이나 동네 자체가 잡혀서 메뉴와 종류를 같이 넣음
         reason = (c.get("reasons") or [""])[0]
@@ -55,11 +82,13 @@ def build_query(c: dict) -> str:
     return " ".join(p for p in parts if p).strip()
 
 
-def search_place(query: str) -> dict | None:
+def search_place(query: str, near: tuple[float, float] | None = None) -> dict | None:
     if not config.GOOGLE_MAPS_API_KEY or not query:
         return None
-    r = requests.post(SEARCH_URL, headers=_headers("places."),
-                      json={"textQuery": query, "languageCode": "ko"}, timeout=15)
+    body = {"textQuery": query, "languageCode": "ko"}
+    if near:
+        body["locationBias"] = {"circle": {"center": {"latitude": near[0], "longitude": near[1]}, "radius": 300.0}}
+    r = requests.post(SEARCH_URL, headers=_headers("places."), json=body, timeout=15)
     r.raise_for_status()
     places = r.json().get("places", [])
     return _to_result(places[0]) if places else None

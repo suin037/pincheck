@@ -8,6 +8,17 @@ NOT_DEFAULT = {"lodging", "transport"}
 
 def _find(c: dict) -> tuple[dict | None, str | None]:
     try:
+        link = c.get("map_url") or (c.get("address") if places.is_maps_link(c.get("address")) else None)
+        if link:
+            # 설명란 지도 링크가 있으면 거기 나온 이름과 좌표 근처에서 찾아서 가장 정확함
+            try:
+                info = places.resolve_maps_link(link)
+                near = (info["lat"], info["lng"]) if info["lat"] is not None else None
+                found = places.search_place(info["name"] or places.build_query(c), near)
+                if found:
+                    return found, None
+            except Exception:
+                pass
         return places.search_place(places.build_query(c)), None
     except Exception as e:
         return None, str(e)[:200]

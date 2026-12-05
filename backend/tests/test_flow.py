@@ -245,3 +245,17 @@ def test_youtube_continues_when_ytdlp_is_blocked(monkeypatch):
 def test_busy_error_is_friendly():
     from app import pipeline
     assert "다시 해 주세요" in pipeline.friendly_error(RuntimeError("503 UNAVAILABLE"))
+
+
+def test_maps_link_is_not_used_as_address_and_is_followed(monkeypatch):
+    from app import pipeline
+    c = {"name": "akim'p", "area": "도쿄", "address": "https://maps.app.goo.gl/uPFmsY7c1YMmjv9eA"}
+    assert places.build_query(c) == "akim'p 도쿄"
+
+    calls = []
+    monkeypatch.setattr(places, "resolve_maps_link",
+                        lambda url: {"name": "akim'p", "lat": 35.71, "lng": 139.81})
+    monkeypatch.setattr(places, "search_place",
+                        lambda q, near=None: calls.append((q, near)) or {"place_id": "a1", "business_status": "OPERATIONAL"})
+    place, err = pipeline._find(c)
+    assert place["place_id"] == "a1" and calls[0] == ("akim'p", (35.71, 139.81))
