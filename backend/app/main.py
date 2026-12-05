@@ -21,6 +21,12 @@ class AnalyzeIn(BaseModel):
 class SavePinsIn(BaseModel):
     job_id: str
     cids: list[int]
+    by: str | None = None
+    by_id: str | None = None
+
+
+class MemberIn(BaseModel):
+    name: str
 
 
 def _need_map(map_id: str) -> dict:
@@ -75,7 +81,16 @@ def save_pins(map_id: str, body: SavePinsIn):
     if not j or j["status"] != "done":
         raise HTTPException(400, "분석이 끝난 작업만 저장할 수 있습니다")
     chosen = [c for c in j["candidates"] if c["cid"] in set(body.cids)]
-    return [db.add_pin(map_id, c, j["url"]) for c in chosen]
+    if body.by_id and body.by:
+        db.set_member(map_id, body.by_id, body.by)
+    return [db.add_pin(map_id, c, j["url"], body.by_id or body.by) for c in chosen]
+
+
+@app.put("/maps/{map_id}/members/{member_id}")
+def set_member(map_id: str, member_id: str, body: MemberIn):
+    _need_map(map_id)
+    db.set_member(map_id, member_id, body.name)
+    return {"member_id": member_id, "name": body.name}
 
 
 @app.get("/maps/{map_id}/pins")

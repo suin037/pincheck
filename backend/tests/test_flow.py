@@ -103,6 +103,19 @@ def test_full_flow(monkeypatch):
     pins = c.get(f"/maps/{m['id']}/pins").json()
     assert len(pins) == 2
 
+    # 친구가 같은 링크에서 같은 곳을 저장하면 핀은 그대로, 저장한 사람만 늘어남
+    c.post(f"/maps/{m['id']}/pins", json={"job_id": job["id"], "cids": chosen[:1], "by": "지민"})
+    c.post(f"/maps/{m['id']}/pins", json={"job_id": job["id"], "cids": chosen[:1], "by": "수인"})
+    pins = c.get(f"/maps/{m['id']}/pins").json()
+    assert len(pins) == 2
+    assert pins[0]["saved_by"] == "지민, 수인"
+
+    # 기기 id로 저장하면 나중에 이름을 바꿔도 지도에 새 이름이 보임
+    c.post(f"/maps/{m['id']}/pins", json={"job_id": job["id"], "cids": chosen[1:2], "by": "친구", "by_id": "a1b2c3d4"})
+    c.put(f"/maps/{m['id']}/members/a1b2c3d4", json={"name": "하늘"})
+    pins = c.get(f"/maps/{m['id']}/pins").json()
+    assert pins[1]["saved_by"] == "하늘"
+
     result = c.post(f"/maps/{m['id']}/check").json()
     assert {r["status"] for r in result} == {"유효", "변경"}
 

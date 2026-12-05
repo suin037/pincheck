@@ -16,7 +16,11 @@ CREATE TABLE IF NOT EXISTS jobs (
 CREATE TABLE IF NOT EXISTS pins (
     id TEXT PRIMARY KEY, map_id TEXT, name TEXT, area TEXT, category TEXT,
     reasons TEXT, period TEXT, source_url TEXT, time_sec INTEGER,
-    place TEXT, check_status TEXT, check_detail TEXT, checked_at TEXT, created_at TEXT
+    place TEXT, check_status TEXT, check_detail TEXT, checked_at TEXT, created_at TEXT,
+    saved_by TEXT
+);
+CREATE TABLE IF NOT EXISTS members (
+    map_id TEXT, member_id TEXT, name TEXT, PRIMARY KEY (map_id, member_id)
 );
 """
 
@@ -41,6 +45,10 @@ def conn() -> sqlite3.Connection:
 def init() -> None:
     with conn() as c:
         c.executescript(SCHEMA)
+        # 친구 초대 전에 만든 DB에는 저장한 사람 칸이 없어서 추가
+        cols = [r["name"] for r in c.execute("PRAGMA table_info(pins)")]
+        if "saved_by" not in cols:
+            c.execute("ALTER TABLE pins ADD COLUMN saved_by TEXT")
 
 
 def _row(r, json_cols=()):
@@ -94,8 +102,22 @@ def list_jobs(map_id: str) -> list[dict]:
     return [_row(r, JOB_JSON) for r in rows]
 
 
-def add_pin(map_id: str, cand: dict, source_url: str) -> dict:
+def _merge(a: list, b: list) -> list:
+    return a + [x for x in b if x not in a]
+
+
+def add_pin(map_id: str, cand: dict, source_url: str, saved_by: str | None = None) -> dict:
     place = cand.get("place") or {}
+    # 친구가 같은 가게를 또 저장하면 핀을 늘리지 않고 이유와 저장한 사람만 합침
+    same = next((p for p in _pins_raw(map_id)
+                 if place.get("place_id") and (p.get("place") or {}).get("place_id") == place["place_id"]), None)
+    if same:
+        reasons = _merge(same.get("reasons") or [], cand.get("reasons") or [])
+        names = _merge([n for n in (same.get("saved_by") or "").split(", ") if n], [saved_by] if saved_by else [])
+        with conn() as c:
+            c.execute("UPDATE pins SET reasons=?, saved_by=? WHERE id=?",
+                      (_dumps(reasons), ", ".join(names) or None, same["id"]))
+        return get_pin(same["id"])
     p = {
         "id": new_id(),
         "map_id": map_id,
@@ -108,11 +130,12 @@ def add_pin(map_id: str, cand: dict, source_url: str) -> dict:
         "time_sec": cand.get("time_sec"),
         "place": _dumps(cand.get("place")),
         "created_at": now(),
+        "saved_by": saved_by,
     }
     with conn() as c:
         c.execute("INSERT INTO pins (id, map_id, name, area, category, reasons, period, source_url, "
-                  "time_sec, place, created_at) VALUES (:id, :map_id, :name, :area, :category, :reasons, "
-                  ":period, :source_url, :time_sec, :place, :created_at)", p)
+                  "time_sec, place, created_at, saved_by) VALUES (:id, :map_id, :name, :area, :category, "
+                  ":reasons, :period, :source_url, :time_sec, :place, :created_at, :saved_by)", p)
     return get_pin(p["id"])
 
 
@@ -121,10 +144,32 @@ def get_pin(pin_id: str) -> dict | None:
         return _row(c.execute("SELECT * FROM pins WHERE id=?", (pin_id,)).fetchone(), PIN_JSON)
 
 
-def list_pins(map_id: str) -> list[dict]:
+def _pins_raw(map_id: str) -> list[dict]:
     with conn() as c:
         rows = c.execute("SELECT * FROM pins WHERE map_id=? ORDER BY created_at", (map_id,)).fetchall()
     return [_row(r, PIN_JSON) for r in rows]
+
+
+def list_pins(map_id: str) -> list[dict]:
+    # saved_by에는 기기마다 만든 id를 넣어 두고, 보여 줄 때 지금 이름으로 바꿈 (이름을 바꿔도 반영되게)
+    names = member_names(map_id)
+    pins = _pins_raw(map_id)
+    for p in pins:
+        if p.get("saved_by"):
+            p["saved_by"] = ", ".join(names.get(x, x) for x in p["saved_by"].split(", "))
+    return pins
+
+
+def set_member(map_id: str, member_id: str, name: str) -> None:
+    with conn() as c:
+        c.execute("INSERT INTO members (map_id, member_id, name) VALUES (?, ?, ?) "
+                  "ON CONFLICT(map_id, member_id) DO UPDATE SET name=excluded.name", (map_id, member_id, name))
+
+
+def member_names(map_id: str) -> dict:
+    with conn() as c:
+        rows = c.execute("SELECT member_id, name FROM members WHERE map_id=?", (map_id,)).fetchall()
+    return {r["member_id"]: r["name"] for r in rows}
 
 
 def set_check(pin_id: str, status: str, detail: dict) -> None:
