@@ -1,0 +1,112 @@
+import json
+import re
+from datetime import date
+
+import requests
+from bs4 import BeautifulSoup
+
+from . import extract
+
+PAGE_LIMIT = 6000
+# 기본 요청 헤더로 보내면 막는 사이트가 있어서 브라우저처럼 보냄
+HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) PinCheck/1.0"}
+
+PROMPT = """너는 여행자가 저장해 둔 장소의 "가고 싶은 이유"가 오늘도 가능한지 확인한다.
+오늘: {today}
+장소: {name} ({area})
+저장한 날: {saved}
+가고 싶은 이유: {reasons}
+기간 정보: {period}
+
+{source_rule}
+
+JSON 하나로만 답하라.
+{{"verdict": "가능 | 끝남 | 바뀜 | 모름", "quote": "근거가 된 원문 그대로. 없으면 null", "summary": "한국어로만 쓴 한 문장. 무엇을 보고 그렇게 판단했는지. 일본어 글자를 쓰지 마라"}}
+
+규칙:
+- 이유에 나온 메뉴, 전시, 행사, 상품이 지금도 있다고 나오면 가능.
+- 기간이 지났거나 판매, 운영이 끝났다고 나오면 끝남.
+- 가격, 운영 시간, 장소, 내용이 바뀌었다고 나오면 바뀜.
+- 이유와 관련된 내용을 찾지 못하면 모름. 추측하지 마라.
+"""
+
+PAGE_RULE = "아래는 이 가게 홈페이지의 글이다. 이 글만 보고 판단하라.\n=== 홈페이지 ===\n{text}"
+SEARCH_RULE = "이 가게의 공식 홈페이지, 공식 SNS, 예약 사이트를 검색해서 최근 정보로 판단하라."
+
+
+def page_text(url: str) -> str:
+    r = requests.get(url, headers=HEADERS, timeout=10)
+    r.raise_for_status()
+    r.encoding = r.apparent_encoding  # 일본 사이트는 Shift_JIS가 많아서 인코딩을 다시 맞춤
+    soup = BeautifulSoup(r.text, "html.parser")
+    for tag in soup(["script", "style", "noscript"]):
+        tag.decompose()
+    return " ".join(soup.get_text(" ").split())[:PAGE_LIMIT]
+
+
+def _ask(pin: dict, source_rule: str, search: bool) -> dict:
+    from google.genai import types
+
+    prompt = PROMPT.format(
+        today=date.today().isoformat(),
+        name=pin.get("name"),
+        area=pin.get("area") or "",
+        saved=(pin.get("created_at") or "")[:10],
+        reasons=", ".join(pin.get("reasons") or []),
+        period=pin.get("period") or "없음",
+        source_rule=source_rule,
+    )
+    if search:
+        # 검색 도구를 쓸 때는 JSON 모드를 같이 못 쓰는 모델이 있어서 글로 받아서 꺼냄
+        cfg = types.GenerateContentConfig(temperature=0, tools=[types.Tool(google_search=types.GoogleSearch())])
+    else:
+        cfg = types.GenerateContentConfig(temperature=0, response_mime_type="application/json")
+    resp = extract._generate(prompt, cfg)
+    t = resp.text or ""
+    result = json.loads(t[t.find("{"): t.rfind("}") + 1])
+    if search:
+        result["source"] = _first_source(resp)
+    result["summary"] = korean_summary(result.get("summary"))
+    return result
+
+
+JAPANESE = re.compile(r"[\u3040-\u30ff\u4e00-\u9fff]")
+REWRITE_PROMPT = "다음 문장을 뜻은 그대로 두고 한국어로만 다시 써라. 일본어 글자는 한국어로 옮겨라. 문장만 답하라.\n{text}"
+
+
+def korean_summary(text: str | None) -> str | None:
+    # 프롬프트로 한국어만 쓰라고 해도 원문 일본어를 섞을 때가 있어서 한 번 더 고침
+    if not text or not JAPANESE.search(text):
+        return text
+    try:
+        from google.genai import types
+
+        resp = extract._generate(REWRITE_PROMPT.format(text=text), types.GenerateContentConfig(temperature=0))
+        return (resp.text or "").strip() or text
+    except Exception:
+        return text
+
+
+def _first_source(resp) -> str | None:
+    try:
+        chunks = resp.candidates[0].grounding_metadata.grounding_chunks or []
+        return next((c.web.uri for c in chunks if c.web and c.web.uri), None)
+    except (AttributeError, IndexError, TypeError):
+        return None
+
+
+def verify_reason(pin: dict, website: str | None) -> dict | None:
+    if not pin.get("reasons"):
+        return None
+    # 제출한 구조대로 홈페이지 글을 먼저 보고, 홈페이지가 없거나 답을 못 찾을 때만 검색
+    if website:
+        try:
+            text = page_text(website)
+            if len(text) >= 200:
+                result = _ask(pin, PAGE_RULE.format(text=text), search=False)
+                if result.get("verdict") != "모름":
+                    return {**result, "source": website, "method": "홈페이지"}
+        except Exception:
+            pass
+    result = _ask(pin, SEARCH_RULE, search=True)
+    return {**result, "method": "검색"}

@@ -1,12 +1,15 @@
-from . import db, places
+from concurrent.futures import ThreadPoolExecutor
+
+from . import db, places, verify
 
 # 폐업은 종료, 임시 휴업은 변경
-# 기간 한정 메뉴·전시 종료는 가게 페이지를 봐야 알 수 있어서 다음 단계에서 추가
 STATUS_MAP = {
     "OPERATIONAL": "유효",
     "CLOSED_PERMANENTLY": "종료",
     "CLOSED_TEMPORARILY": "변경",
 }
+# 영업 중이어도 가고 싶은 이유(메뉴, 기간 한정)가 끝났으면 종료로 봄
+VERDICT_MAP = {"가능": "유효", "끝남": "종료", "바뀜": "변경"}
 
 
 def check_pin(pin: dict) -> tuple[str, dict]:
@@ -34,13 +37,35 @@ def check_pin(pin: dict) -> tuple[str, dict]:
     if status == "유효" and hours_changed:
         status = "변경"
         detail["reason"] = "저장할 때와 영업시간이 달라졌다"
+    if status == "유효":
+        status = _check_reason(pin, current, detail)
     return status, detail
 
 
+def _check_reason(pin: dict, current: dict, detail: dict) -> str:
+    try:
+        v = verify.verify_reason(pin, current.get("website"))
+    except Exception as e:
+        v = {"verdict": "모름", "summary": f"이유 확인 실패: {str(e)[:100]}"}
+    if not v:
+        return "유효"
+    detail["reason_check"] = v
+    if v.get("verdict") in VERDICT_MAP:
+        detail["reason"] = v.get("summary")
+        if v.get("source"):
+            detail["source"] = v["source"]
+        return VERDICT_MAP[v["verdict"]]
+    detail["reason"] = "영업 중이에요. 가고 싶은 이유는 공식 정보에서 찾지 못했어요"
+    return "유효"
+
+
 def check_map(map_id: str) -> list[dict]:
+    pins = db.list_pins(map_id)
+    # 장소마다 홈페이지와 LLM을 거쳐서 몇 곳씩 동시에 확인
+    with ThreadPoolExecutor(max_workers=4) as ex:
+        checked = list(ex.map(check_pin, pins))
     results = []
-    for pin in db.list_pins(map_id):
-        status, detail = check_pin(pin)
+    for pin, (status, detail) in zip(pins, checked):
         db.set_check(pin["id"], status, detail)
         results.append({"pin_id": pin["id"], "name": pin["name"], "status": status, **detail})
     return results

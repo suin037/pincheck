@@ -7,7 +7,7 @@ os.environ["PINCHECK_DB"] = os.path.join(tempfile.mkdtemp(), "test.db")
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-from app import extract, main, places, sources  # noqa: E402
+from app import check, extract, main, places, sources, verify  # noqa: E402
 
 FAKE_VIDEO = sources.VideoText(
     url="https://www.youtube.com/shorts/3aC9jRjOZSk",
@@ -83,6 +83,7 @@ def test_full_flow(monkeypatch):
     monkeypatch.setattr(extract, "find_missed", lambda text, found, youtube_id=None: [{"name": "스시로 고쿠라점"}])
     monkeypatch.setattr(places, "search_place", fake_search)
     monkeypatch.setattr(places, "get_place", fake_get_place)
+    monkeypatch.setattr(verify, "verify_reason", lambda pin, website: None)
 
     c = TestClient(main.app)
     m = c.post("/maps", json={"name": "기타큐슈 같이 가자"}).json()
@@ -181,3 +182,39 @@ def test_region_is_not_selected_by_default(monkeypatch):
         {"name": "스시로", "name_local": "スシロー", "category": "food"},
     ])
     assert [c["default_selected"] for c in cands] == [False, True]
+
+
+OPEN_SHOP = {"place_id": "p9", "display_name": "카레혼포", "business_status": "OPERATIONAL",
+             "website": "https://example.com", "maps_url": "https://maps.google.com/?cid=9", "opening_hours": None}
+PIN = {"id": "x", "name": "카레혼포", "reasons": ["가을 한정 몽블랑"], "place": {"place_id": "p9"}}
+
+
+def test_reason_ended_turns_open_shop_into_closed(monkeypatch):
+    monkeypatch.setattr(places, "get_place", lambda pid: OPEN_SHOP)
+    monkeypatch.setattr(verify, "page_text", lambda url: "가을 한정 몽블랑 판매는 11월 30일로 종료했습니다. " * 10)
+    monkeypatch.setattr(verify, "_ask", lambda pin, rule, search: {
+        "verdict": "끝남", "summary": "가을 한정 몽블랑 판매가 11월 30일에 끝났다", "quote": "11월 30일로 종료"})
+    status, detail = check.check_pin(PIN)
+    assert status == "종료"
+    assert detail["reason"].startswith("가을 한정 몽블랑")
+    assert detail["source"] == "https://example.com" and detail["reason_check"]["method"] == "홈페이지"
+
+
+def test_reason_falls_back_to_search_without_page(monkeypatch):
+    asked = []
+
+    def fake_ask(pin, rule, search):
+        asked.append(search)
+        return {"verdict": "가능", "summary": "공식 SNS에 지금도 판매 중이라고 나온다", "source": "https://x.com/shop"}
+
+    monkeypatch.setattr(places, "get_place", lambda pid: {**OPEN_SHOP, "website": None})
+    monkeypatch.setattr(verify, "_ask", fake_ask)
+    status, detail = check.check_pin(PIN)
+    assert asked == [True]
+    assert status == "유효" and detail["source"] == "https://x.com/shop"
+
+
+def test_summary_with_japanese_is_rewritten(monkeypatch):
+    monkeypatch.setattr(extract, "_generate", lambda contents, cfg: type("R", (), {"text": "추천 메뉴에 야키카레가 있다"})())
+    assert verify.korean_summary("お勧めメニュー에 焼きカレー가 있다") == "추천 메뉴에 야키카레가 있다"
+    assert verify.korean_summary("이미 한국어 문장") == "이미 한국어 문장"
