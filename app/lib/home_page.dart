@@ -10,6 +10,7 @@ import 'candidate_tile.dart';
 import 'invite.dart';
 import 'models.dart';
 import 'pin_map.dart';
+import 'share.dart';
 import 'status_badge.dart';
 
 class HomePage extends StatefulWidget {
@@ -72,9 +73,23 @@ class _HomePageState extends State<HomePage> {
       await prefs.setString('map_id', id);
       _mapId = id;
       await _loadPins();
+      await listenShared(_onShared);
     } catch (e) {
       setState(() => _error = '서버에 연결하지 못했어요 ($apiUrl)\n$e');
     }
+  }
+
+  // 공유 메뉴로 링크가 들어오면 찾기 탭에 넣고 바로 분석
+  void _onShared(String url) {
+    if (_busy) {
+      _toast('지금 분석 중이에요. 끝나고 다시 공유해 주세요');
+      return;
+    }
+    setState(() {
+      _tab = 0;
+      _link.text = url;
+    });
+    _analyze();
   }
 
   void _toast(String msg) {

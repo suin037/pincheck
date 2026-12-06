@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pincheck/candidate_tile.dart';
 import 'package:pincheck/invite.dart';
 import 'package:pincheck/models.dart';
+import 'package:pincheck/share.dart';
 import 'package:pincheck/status_badge.dart';
 
 void main() {
@@ -56,6 +57,13 @@ void main() {
     expect(parseMapCode(' 3DA75E00 '), '3da75e00');
     expect(parseMapCode('https://www.youtube.com/shorts/3aC9jRjOZSk'), isNull);
     expect(inviteLink('3da75e00'), '3da75e00');
+  });
+
+  test('공유한 글에서 첫 링크만 꺼낸다', () {
+    expect(firstUrl('도쿄 맛집 9곳 https://youtube.com/shorts/hjEYscNRmMY?si=abc'),
+        'https://youtube.com/shorts/hjEYscNRmMY?si=abc');
+    expect(firstUrl('링크 없음'), isNull);
+    expect(firstUrl(null), isNull);
   });
 
   testWidgets('상태 배지는 확인 결과가 있을 때만 보인다', (tester) async {
