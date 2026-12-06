@@ -2,16 +2,23 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:pointer_interceptor/pointer_interceptor.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import 'api.dart';
 import 'candidate_tile.dart';
+import 'checkin_page.dart';
+import 'create_page.dart';
+import 'detail_page.dart';
+import 'find_page.dart';
 import 'invite.dart';
 import 'models.dart';
+import 'passport_drawer.dart';
 import 'pin_map.dart';
 import 'share.dart';
-import 'status_badge.dart';
+import 'stamp.dart';
+import 'theme.dart';
+import 'trips.dart';
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
@@ -22,37 +29,36 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> {
   final _api = Api();
-  final _link = TextEditingController();
+  final _scaffold = GlobalKey<ScaffoldState>();
+  final _map = GlobalKey<PinMapState>();
+  final _sheetCtl = DraggableScrollableController();
 
-  String? _mapId;
   String? _nickname;
   String? _memberId;
-  bool _useVideo = true;
-  bool _busy = false;
-  String? _message;
+  bool _loading = true;
   String? _error;
+  String? _pendingUrl;
 
-  String? _jobId;
-  List<Candidate> _candidates = [];
-  final Set<int> _chosen = {};
+  TripMap? _trip;
+  List<TripMap> _trips = [];
   List<Pin> _pins = [];
-  int _tab = 0;
-  bool _checking = false;
+  Verdict? _filter;
+  Pin? _bubble;
+  double _sheet = _sheetStart;
+
+  static const _sheetStart = 0.34;
 
   @override
   void initState() {
     super.initState();
-    _loadMap();
+    _start();
   }
 
-  @override
-  void dispose() {
-    _link.dispose();
-    super.dispose();
-  }
-
-  // 초대 링크로 들어왔으면 그 지도, 아니면 기기에 기억한 지도를 열고, 없으면 새로 만듦
-  Future<void> _loadMap() async {
+  Future<void> _start() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
     try {
       final prefs = await SharedPreferences.getInstance();
       _nickname = prefs.getString('nickname');
@@ -63,33 +69,91 @@ class _HomePageState extends State<HomePage> {
         await prefs.setString('member_id', _memberId!);
       }
       final invited = invitedMapId();
-      var id = invited ?? prefs.getString('map_id');
-      if (id == null || await _api.getMap(id) == null) {
-        id = (await _api.createMap())['id'].toString();
-      } else if (invited != null) {
-        _toast('친구 지도에 들어왔어요. 같이 저장해 보세요');
-        _tab = 1;
+      if (invited != null && await _api.getMap(invited) != null) {
+        await Trips.open(invited);
+        _toast('친구 여행 지도에 들어왔어요. 같이 담아 보세요');
       }
-      await prefs.setString('map_id', id);
-      _mapId = id;
-      await _loadPins();
+      final id = await Trips.current();
+      if (id != null) await _openTrip(id);
       await listenShared(_onShared);
     } catch (e) {
-      setState(() => _error = '서버에 연결하지 못했어요 ($apiUrl)\n$e');
+      _error = '서버에 연결하지 못했어요 ($apiUrl)\n$e';
+    }
+    if (mounted) setState(() => _loading = false);
+  }
+
+  Future<void> _openTrip(String id) async {
+    final m = await _api.getMap(id);
+    if (m == null) {
+      await Trips.forget(id);
+      final next = await Trips.current();
+      if (next != null) await _openTrip(next);
+      return;
+    }
+    await Trips.open(id);
+    _trip = TripMap.fromJson(m);
+    _filter = null;
+    _bubble = null;
+    await _loadPins();
+    await _loadTrips();
+    if (_nickname == null && mounted) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _askNickname());
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) => _afterOpen());
+  }
+
+  Future<void> _loadTrips() async {
+    final list = <TripMap>[];
+    for (final id in await Trips.all()) {
+      try {
+        final m = await _api.getMap(id);
+        if (m != null) list.add(TripMap.fromJson(m));
+      } catch (_) {}
+    }
+    if (mounted) setState(() => _trips = list);
+  }
+
+  Future<void> _loadPins() async {
+    final data = await _api.listPins(_trip!.id);
+    if (mounted) setState(() => _pins = [for (final p in data) Pin.fromJson(Map<String, dynamic>.from(p))]);
+  }
+
+  // 지도를 열면: 친구가 새로 담은 곳이 있으면 말풍선, 출발 하루 전이면 핀체크인 팝업
+  Future<void> _afterOpen() async {
+    final trip = _trip;
+    if (trip == null || !mounted) return;
+    await _showFriendNews();
+    final today = isoDate(DateTime.now());
+    final checked = _pins.any((p) => p.checkedAt != null);
+    if (trip.isCheckInDay() && !checked && _pins.isNotEmpty && !await Trips.popupShown(trip.id, today)) {
+      await Trips.markPopup(trip.id, today);
+      if (mounted) await _checkInPopup();
     }
   }
 
-  // 공유 메뉴로 링크가 들어오면 찾기 탭에 넣고 바로 분석
+  Future<void> _showFriendNews() async {
+    final prefs = await SharedPreferences.getInstance();
+    final key = 'seen_${_trip!.id}';
+    final seen = DateTime.tryParse(prefs.getString(key) ?? '');
+    await prefs.setString(key, DateTime.now().toIso8601String());
+    if (seen == null) return;
+    final news = _pins
+        .where((p) => p.createdAt != null && p.createdAt!.isAfter(seen) && !p.savedByIds.contains(_memberId))
+        .toList()
+      ..sort((a, b) => b.createdAt!.compareTo(a.createdAt!));
+    if (news.isEmpty || !news.first.hasPosition) return;
+    setState(() => _bubble = news.first);
+    await Future.delayed(const Duration(milliseconds: 600));
+    await _map.currentState?.focus(news.first);
+  }
+
   void _onShared(String url) {
-    if (_busy) {
-      _toast('지금 분석 중이에요. 끝나고 다시 공유해 주세요');
+    if (_trip == null) {
+      _pendingUrl = url;
+      _toast('먼저 여행 지도를 만들어 주세요. 만들면 바로 담아 드릴게요');
       return;
     }
-    setState(() {
-      _tab = 0;
-      _link.text = url;
-    });
-    _analyze();
+    _openFind(url);
   }
 
   void _toast(String msg) {
@@ -111,16 +175,16 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  // 같이 쓰는 지도에서 누가 저장했는지 보이게 이름을 한 번 받아 둠
+  // 같이 쓰는 지도에서 누가 담았는지 보이게 이름을 한 번 받아 둠
   Future<void> _askNickname() async {
     final name = await _askText('지도에 보일 내 이름', '예: 수인', initial: _nickname);
     if (name == null || name.isEmpty) return;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('nickname', name);
     setState(() => _nickname = name);
-    if (_mapId != null && _memberId != null) {
+    if (_trip != null && _memberId != null) {
       try {
-        await _api.setMember(_mapId!, _memberId!, name);
+        await _api.setMember(_trip!.id, _memberId!, name);
         await _loadPins();
       } catch (_) {
         _toast('이름을 지도에 반영하지 못했어요');
@@ -129,8 +193,8 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _copyInvite() async {
-    if (_mapId == null) return;
-    await Clipboard.setData(ClipboardData(text: inviteLink(_mapId!)));
+    if (_trip == null) return;
+    await Clipboard.setData(ClipboardData(text: inviteLink(_trip!.id)));
     _toast('초대 링크를 복사했어요. 같이 갈 친구에게 보내 주세요');
   }
 
@@ -142,265 +206,798 @@ class _HomePageState extends State<HomePage> {
       _toast('지도를 찾지 못했어요. 링크를 다시 확인해 주세요');
       return;
     }
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('map_id', id);
-    setState(() {
-      _mapId = id;
-      _tab = 1;
-    });
-    await _loadPins();
-    _toast('친구 지도에 들어왔어요');
+    await _openTrip(id);
+    _toast('친구 여행 지도에 들어왔어요');
   }
 
-  Future<void> _menu(String item) async {
-    switch (item) {
-      case 'invite':
-        await _copyInvite();
-      case 'join':
-        await _joinMap();
-      case 'name':
-        await _askNickname();
-    }
+  Future<void> _newTrip() async {
+    final trip = await Navigator.push<TripMap>(
+      context,
+      MaterialPageRoute(builder: (_) => CreatePage(api: _api)),
+    );
+    if (trip == null) return;
+    setState(() => _loading = true);
+    await _openTrip(trip.id);
+    setState(() => _loading = false);
+    final url = _pendingUrl;
+    _pendingUrl = null;
+    if (url != null) _openFind(url);
   }
 
-  Future<void> _loadPins() async {
-    final data = await _api.listPins(_mapId!);
-    setState(() => _pins = [for (final p in data) Pin.fromJson(Map<String, dynamic>.from(p))]);
+  Future<void> _setDepart() async {
+    final now = DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: now.add(const Duration(days: 7)),
+      firstDate: DateTime(now.year, now.month, now.day),
+      lastDate: DateTime(now.year + 2),
+      helpText: '출발일',
+    );
+    if (picked == null || _trip == null) return;
+    final m = await _api.editMap(_trip!.id, {'depart_on': isoDate(picked)});
+    setState(() => _trip = TripMap.fromJson(m));
+    _loadTrips();
   }
 
-  Future<void> _analyze() async {
-    final url = _link.text.trim();
-    if (url.isEmpty || _mapId == null) return;
-    setState(() {
-      _busy = true;
-      _error = null;
-      _candidates = [];
-      _chosen.clear();
-      _message = '영상을 보고 가게를 찾는 중이에요. 쇼츠는 20초 정도 걸려요.';
-    });
-
-    try {
-      final job = await _api.analyze(_mapId!, url, _useVideo);
-      _jobId = job['id'].toString();
-      final result = await _waitJob(_jobId!);
-      if (result['status'] == 'error') {
-        throw ApiError('분석하지 못했어요: ${result['error']}');
-      }
-      final list = [
-        for (final c in result['candidates'] as List) Candidate.fromJson(Map<String, dynamic>.from(c)),
-      ];
-      setState(() {
-        _candidates = list;
-        _chosen.addAll(list.where((c) => c.defaultSelected).map((c) => c.cid));
-        _message = list.isEmpty ? '영상에서 가게를 찾지 못했어요.' : null;
-      });
-    } catch (e) {
-      setState(() {
-        _error = e.toString();
-        _message = null;
-      });
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
+  Future<void> _setCheckIn() async {
+    final trip = _trip;
+    final depart = trip?.departOn;
+    if (trip == null || depart == null) return;
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final dayBefore = depart.subtract(const Duration(days: 1));
+    final last = dayBefore.isBefore(today) ? today : dayBefore;
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: trip.checkInDate!.isBefore(today) ? today : trip.checkInDate!,
+      firstDate: today,
+      lastDate: last,
+      helpText: '핀체크인할 날',
+    );
+    if (picked == null) return;
+    final m = await _api.editMap(trip.id, {'check_on': isoDate(picked) == isoDate(dayBefore) ? null : isoDate(picked)});
+    setState(() => _trip = TripMap.fromJson(m));
+    _loadTrips();
   }
 
-  // 분석은 서버 뒤에서 돌아가서 끝날 때까지 2초마다 확인
-  Future<Map<String, dynamic>> _waitJob(String jobId) async {
-    for (var i = 0; i < 150; i++) {
-      await Future.delayed(const Duration(seconds: 2));
-      if (!mounted) break;
-      final job = await _api.getJob(jobId);
-      if (job['status'] != 'pending') return job;
-    }
-    throw ApiError('분석이 너무 오래 걸려요. 잠시 뒤 다시 해 주세요.');
-  }
-
-  Future<void> _save() async {
-    if (_jobId == null || _chosen.isEmpty) return;
+  Future<void> _openFind([String? url]) async {
+    if (_trip == null) return;
     if (_nickname == null) await _askNickname();
-    setState(() => _busy = true);
-    try {
-      await _api.savePins(_mapId!, _jobId!, _chosen.toList(), by: _nickname, byId: _memberId);
-      final n = _chosen.length;
-      setState(() {
-        _candidates = [];
-        _chosen.clear();
-        _link.clear();
-        _message = '$n곳을 지도에 저장했어요.';
-        _tab = 1;
-      });
+    if (!mounted) return;
+    final n = await Navigator.push<int>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => FindPage(api: _api, mapId: _trip!.id, url: url, by: _nickname, byId: _memberId),
+      ),
+    );
+    if (n != null && n > 0) {
       await _loadPins();
-    } catch (e) {
-      setState(() => _error = e.toString());
-    } finally {
-      if (mounted) setState(() => _busy = false);
+      _toast('$n곳을 여행 지도에 담았어요');
     }
   }
 
-  // 저장한 곳마다 지금도 갈 수 있는지 서버에서 확인하고 결과를 다시 불러옴
-  Future<void> _check() async {
-    setState(() => _checking = true);
-    try {
-      await _api.runCheck(_mapId!);
-      await _loadPins();
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('확인하지 못했어요: $e')));
-      }
-    } finally {
-      if (mounted) setState(() => _checking = false);
-    }
+  void _openDetail(Pin p) {
+    setState(() => _bubble = null);
+    Navigator.push(context, MaterialPageRoute(builder: (_) => DetailPage(pin: p, trip: _trip)));
+  }
+
+  Future<void> _checkIn() async {
+    if (_trip == null || _pins.isEmpty) return;
+    final done = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(builder: (_) => CheckInPage(api: _api, trip: _trip!, pins: _pins)),
+    );
+    await _loadPins();
+    if (done == true) setState(() => _filter = null);
+  }
+
+  String _whenText(int left) => switch (left) {
+        0 => '오늘',
+        1 => '내일',
+        _ => '$left일 뒤',
+      };
+
+  Future<void> _checkInPopup() {
+    final trip = _trip!;
+    return showDialog(
+      context: context,
+      builder: (ctx) => PointerInterceptor(
+        child: Dialog(
+        backgroundColor: Colors.white,
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              color: Brand.main,
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+              child: const Row(
+                children: [
+                  Expanded(
+                    child: Text('PIN CHECK-IN', style: TextStyle(color: Colors.white70, fontSize: 11, letterSpacing: 2)),
+                  ),
+                  Icon(Icons.flight_rounded, color: Colors.white, size: 20),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(22, 18, 22, 16),
+              child: Column(
+                children: [
+                  BigStamp(date: trip.checkInDate, width: 140),
+                  const SizedBox(height: 8),
+                  Text(
+                    '${_whenText(trip.daysLeft()!)} ${trip.departOn!.month}월 ${trip.departOn!.day}일 출발 · ${trip.name}',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: Brand.sub, fontSize: 13),
+                  ),
+                  const SizedBox(height: 6),
+                  const Text('핀체크인할 시간이에요', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 8),
+                  Text(
+                    '저장한 ${_pins.length}곳이 아직 그대로인지\n떠나기 전에 한 번에 확인해 드려요',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: Color(0xFF4A5068), height: 1.6),
+                  ),
+                  const SizedBox(height: 18),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton(
+                      onPressed: () {
+                        Navigator.pop(ctx);
+                        _checkIn();
+                      },
+                      child: const Text('핀체크인하고 도장 받기'),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () => Navigator.pop(ctx),
+                    child: const Text('나중에 할게요', style: TextStyle(color: Brand.sub)),
+                  ),
+                  const Text('가게마다 홈페이지와 지도를 보고 1분 안에 끝나요',
+                      style: TextStyle(color: Color(0xFF9AA0B4), fontSize: 12)),
+                ],
+              ),
+            ),
+          ],
+        ),
+        ),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
+    if (_loading) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+    if (_error != null) return _errorView();
+    if (_trip == null) return _startView();
+
+    final h = MediaQuery.of(context).size.height;
+    final top = MediaQuery.of(context).padding.top;
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('PinCheck'),
-        actions: [
-          PopupMenuButton<String>(
-            onSelected: _menu,
-            itemBuilder: (_) => const [
-              PopupMenuItem(value: 'invite', child: Text('친구 초대 링크 복사')),
-              PopupMenuItem(value: 'join', child: Text('초대받은 지도 열기')),
-              PopupMenuItem(value: 'name', child: Text('내 이름 바꾸기')),
-            ],
-          ),
-        ],
-      ),
-      body: _tab == 0 ? _findView(context) : _mapView(context),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _tab,
-        onDestinationSelected: (i) {
-          setState(() => _tab = i);
-          // 친구가 그사이 저장한 곳도 보이게 지도 탭을 열 때마다 다시 불러옴
-          if (i == 1 && _mapId != null) _loadPins();
+      key: _scaffold,
+      drawer: PointerInterceptor(
+        child: PassportDrawer(
+        nickname: _nickname,
+        trips: _trips,
+        currentId: _trip?.id,
+        onOpen: (t) async {
+          _scaffold.currentState?.closeDrawer();
+          await _openTrip(t.id);
         },
-        destinations: [
-          const NavigationDestination(icon: Icon(Icons.search), label: '찾기'),
-          NavigationDestination(icon: const Icon(Icons.map_outlined), label: '지도 ${_pins.length}'),
+        onNew: () {
+          _scaffold.currentState?.closeDrawer();
+          _newTrip();
+        },
+        onInvite: () {
+          _scaffold.currentState?.closeDrawer();
+          _copyInvite();
+        },
+        onJoin: () {
+          _scaffold.currentState?.closeDrawer();
+          _joinMap();
+        },
+        onRename: () {
+          _scaffold.currentState?.closeDrawer();
+          _askNickname();
+        },
+        ),
+      ),
+      body: Stack(
+        children: [
+          Positioned.fill(
+            child: PinMap(
+              key: _map,
+              pins: _pins,
+              onPinTap: _openDetail,
+              onMapTap: () => setState(() => _bubble = null),
+              topPadding: top + 80,
+              bottomPadding: h * _sheetStart,
+            ),
+          ),
+          Positioned(
+            left: 14,
+            right: 14,
+            top: top + 12,
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 640),
+                child: PointerInterceptor(child: _topBar()),
+              ),
+            ),
+          ),
+          if (_bubble != null && _sheet <= _sheetStart + 0.02) _bubbleView(h, top),
+          Positioned(
+            right: 18,
+            bottom: h * _sheet + 16,
+            child: AnimatedOpacity(
+              opacity: _sheet > 0.6 ? 0 : 1,
+              duration: const Duration(milliseconds: 150),
+              child: PointerInterceptor(
+                child: FloatingActionButton(
+                tooltip: '링크로 담기',
+                backgroundColor: Brand.button,
+                foregroundColor: Colors.white,
+                  onPressed: _sheet > 0.6 ? null : () => _openFind(),
+                  child: const Icon(Icons.add_rounded, size: 28),
+                ),
+              ),
+            ),
+          ),
+          NotificationListener<DraggableScrollableNotification>(
+            onNotification: (n) {
+              setState(() => _sheet = n.extent);
+              return false;
+            },
+            child: DraggableScrollableSheet(
+              controller: _sheetCtl,
+              initialChildSize: _sheetStart,
+              minChildSize: 0.16,
+              maxChildSize: 0.92,
+              snap: true,
+              snapSizes: const [_sheetStart],
+              builder: (_, scroll) => PointerInterceptor(child: _sheetView(scroll)),
+            ),
+          ),
         ],
       ),
     );
   }
 
-  Widget _findView(BuildContext context) {
-    final text = Theme.of(context).textTheme;
-
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 640),
-        child: ListView(
-          padding: const EdgeInsets.all(16),
+  Widget _topBar() {
+    final trip = _trip!;
+    return Material(
+      color: Colors.white,
+      elevation: 3,
+      shadowColor: const Color(0x331A1F36),
+      borderRadius: BorderRadius.circular(16),
+      child: Padding(
+        padding: const EdgeInsets.all(8),
+        child: Row(
           children: [
-            TextField(
-              controller: _link,
-              enabled: !_busy,
-              decoration: const InputDecoration(
-                labelText: '여행 영상 링크',
-                hintText: '유튜브 쇼츠나 인스타 릴스 링크를 붙여넣어 주세요',
-                border: OutlineInputBorder(),
-              ),
-              onSubmitted: (_) => _analyze(),
+            IconButton.filledTonal(
+              tooltip: '내 여권',
+              style: IconButton.styleFrom(backgroundColor: Brand.soft, foregroundColor: Brand.main),
+              onPressed: () => _scaffold.currentState?.openDrawer(),
+              icon: const Icon(Icons.badge_rounded),
             ),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('화면 자막까지 읽기'),
-              subtitle: const Text('유튜브 영상만 해당돼요'),
-              value: _useVideo,
-              onChanged: _busy ? null : (v) => setState(() => _useVideo = v),
-            ),
-            FilledButton(
-              onPressed: _busy || _mapId == null ? null : _analyze,
-              child: const Text('가게 찾기'),
-            ),
-            const SizedBox(height: 16),
-            if (_busy) const LinearProgressIndicator(),
-            if (_message != null)
-              Padding(padding: const EdgeInsets.only(top: 8), child: Text(_message!)),
-            if (_error != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
-              ),
-            if (_candidates.isNotEmpty) ...[
-              const SizedBox(height: 16),
-              Text('찾은 곳 ${_candidates.length}곳', style: text.titleMedium),
-              const Text('저장할 곳을 골라 주세요'),
-              for (final c in _candidates)
-                CandidateTile(
-                  candidate: c,
-                  selected: _chosen.contains(c.cid),
-                  onChanged: (v) => setState(() => v ? _chosen.add(c.cid) : _chosen.remove(c.cid)),
+            const SizedBox(width: 6),
+            Expanded(
+              child: InkWell(
+                onTap: () => _scaffold.currentState?.openDrawer(),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(trip.name,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+                        ),
+                        const Icon(Icons.expand_more_rounded, color: Brand.sub, size: 20),
+                      ],
+                    ),
+                    Text(trip.period, style: const TextStyle(color: Brand.sub, fontSize: 12)),
+                  ],
                 ),
-              FilledButton(
-                onPressed: _busy || _chosen.isEmpty ? null : _save,
-                child: Text('지도에 저장 (${_chosen.length}곳)'),
               ),
-            ],
+            ),
+            IconButton.outlined(
+              tooltip: '친구 초대',
+              style: IconButton.styleFrom(side: const BorderSide(color: Brand.line), foregroundColor: Brand.main),
+              onPressed: _copyInvite,
+              icon: const Icon(Icons.person_add_alt_1_rounded),
+            ),
           ],
         ),
       ),
     );
   }
 
-  Widget _mapView(BuildContext context) {
-    final small = Theme.of(context).textTheme.bodySmall;
+  // 친구가 새로 담은 곳: 지도 가운데로 옮긴 핀 바로 위에 띄움
+  Widget _bubbleView(double h, double top) {
+    final p = _bubble!;
+    final mapTop = top + 80;
+    final pinY = mapTop + (h * (1 - _sheetStart) - mapTop) / 2;
+    return Positioned(
+      left: 20,
+      right: 20,
+      bottom: h - pinY + 44,
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 320),
+          child: PointerInterceptor(
+            child: Material(
+            color: Colors.white,
+            elevation: 6,
+            shadowColor: const Color(0x401A1F36),
+            borderRadius: BorderRadius.circular(18),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(18),
+              onTap: () => _openDetail(p),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      children: [
+                        _Avatar(name: p.savedBy ?? '친구', size: 26),
+                        const SizedBox(width: 8),
+                        Expanded(child: Text('${p.savedBy ?? '친구'}님이 담았어요')),
+                        Text(ago(p.createdAt), style: const TextStyle(color: Brand.sub, fontSize: 12)),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    if (p.place != null) Text(p.place!, style: const TextStyle(color: Brand.sub, fontSize: 12)),
+                    Text(p.name, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w700)),
+                    if (p.headline.isNotEmpty) ...[
+                      const SizedBox(height: 10),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(color: Brand.soft, borderRadius: BorderRadius.circular(12)),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text('가고 싶은 이유',
+                                style: TextStyle(color: Brand.main, fontSize: 11, fontWeight: FontWeight.w600)),
+                            Text(p.headline, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+                            if (p.todo != null && p.reasons.isNotEmpty)
+                              Text('“${p.reasons.first}”',
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(color: Color(0xFF4A5068), fontSize: 12)),
+                          ],
+                        ),
+                      ),
+                    ],
+                    const Align(
+                      alignment: Alignment.centerRight,
+                      child: Padding(
+                        padding: EdgeInsets.only(top: 6),
+                        child: Text('원본 영상 보기 ›',
+                            style: TextStyle(color: Brand.main, fontSize: 13, fontWeight: FontWeight.w600)),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          ),
+        ),
+      ),
+    );
+  }
 
+  // 웹에서는 마우스로 끌기 어려워서 손잡이를 눌러도 펼치고 접히게 함
+  void _toggleSheet() {
+    if (!_sheetCtl.isAttached) return;
+    final open = _sheetCtl.size > _sheetStart + 0.05;
+    _sheetCtl.animateTo(open ? _sheetStart : 0.92,
+        duration: const Duration(milliseconds: 250), curve: Curves.easeOutCubic);
+  }
+
+  Widget _sheetView(ScrollController scroll) {
+    final trip = _trip!;
+    final checked = _pins.where((p) => p.checkedAt != null).toList();
+    final shown = _filter == null ? _pins : _pins.where((p) => p.verdict == _filter).toList();
+    final names = <String>{
+      for (final p in _pins)
+        for (final n in (p.savedBy ?? '').split(', '))
+          if (n.isNotEmpty) n,
+    };
+
+    return Container(
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        boxShadow: [BoxShadow(color: Color(0x141A1F36), blurRadius: 24, offset: Offset(0, -6))],
+      ),
+      child: ListView(
+        controller: scroll,
+        // 넓은 화면(웹)에서는 가운데 640px 안에만 보여 줌
+        padding: EdgeInsets.fromLTRB(
+          max(18, (MediaQuery.of(context).size.width - 640) / 2),
+          10,
+          max(18, (MediaQuery.of(context).size.width - 640) / 2),
+          32,
+        ),
+        children: [
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: _toggleSheet,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Center(
+                child: Container(
+                  width: 40,
+                  height: 5,
+                  decoration: BoxDecoration(color: Brand.line, borderRadius: BorderRadius.circular(3)),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (trip.city != null) Text(trip.city!, style: const TextStyle(color: Brand.sub, fontSize: 12)),
+                    Text('저장한 곳 ${_pins.length}곳', style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w700)),
+                  ],
+                ),
+              ),
+              for (final (i, n) in names.take(4).indexed)
+                Transform.translate(offset: Offset(-8.0 * i, 0), child: _Avatar(name: n, size: 30, index: i)),
+            ],
+          ),
+          const SizedBox(height: 14),
+          _tripCard(trip, checked),
+          const SizedBox(height: 12),
+          if (_pins.isEmpty)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 24),
+              child: Text(
+                '아직 담은 곳이 없어요\n유튜브나 인스타에서 여행 영상을 PinCheck로 공유하거나\n+ 버튼에 링크를 넣어 보세요',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Brand.sub, height: 1.6),
+              ),
+            ),
+          for (final p in shown)
+            Padding(padding: const EdgeInsets.only(bottom: 10), child: _PinCard(pin: p, onTap: () => _openDetail(p))),
+        ],
+      ),
+    );
+  }
+
+  Widget _tripCard(TripMap trip, List<Pin> checked) {
+    // 출발일이 없으면 핀체크인 날을 정할 수 없어서 결과가 있어도 먼저 물어봄
+    if (trip.departOn == null) {
+      return Column(
+        children: [
+          _infoCard(
+            badge: '출발일',
+            badgeValue: '?',
+            title: '출발일을 정해 주세요',
+            body: '출발 하루 전에 저장한 곳이 아직 그대로인지 한 번에 확인해 드려요',
+            action: TextButton(onPressed: _setDepart, child: const Text('정하기')),
+          ),
+          if (checked.isNotEmpty) ...[const SizedBox(height: 12), _checkedSummary(checked)],
+        ],
+      );
+    }
+    if (checked.isNotEmpty) return _checkedSummary(checked);
+    return _beforeCheck(trip);
+  }
+
+  Widget _checkedSummary(List<Pin> checked) {
+    final last = checked.map((p) => p.checkedAt!).reduce((a, b) => a.isAfter(b) ? a : b);
+    final fresh = _pins.where((p) => p.checkedAt == null).length;
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Expanded(flex: 3, child: PinMap(pins: _pins)),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+        Row(
+          children: [
+            Expanded(
+              child: Text('${last.month}월 ${last.day}일 핀체크인을 마쳤어요',
+                  style: const TextStyle(fontWeight: FontWeight.w700)),
+            ),
+            if (fresh > 0)
+              TextButton(onPressed: _checkIn, child: Text('새로 담은 $fresh곳 확인')),
+          ],
+        ),
+        const SizedBox(height: 6),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
           child: Row(
             children: [
-              Expanded(child: Text('저장한 곳 ${_pins.length}곳')),
-              FilledButton.icon(
-                onPressed: _checking || _pins.isEmpty || _mapId == null ? null : _check,
-                icon: _checking
-                    ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-                    : const Icon(Icons.fact_check_outlined),
-                label: const Text('출발 전 확인'),
-              ),
+              _filterChip(null, '전체 ${_pins.length}'),
+              for (final v in [Verdict.ok, Verdict.issue, Verdict.unknown])
+                _filterChip(v, '${verdictLabel(v)} ${_pins.where((p) => p.verdict == v).length}'),
             ],
           ),
         ),
-        Expanded(
-          flex: 2,
-          child: _pins.isEmpty
-              ? const Center(child: Text('아직 저장한 곳이 없어요'))
-              : ListView(
-                  children: [
-                    for (final p in _pins)
-                      ListTile(
-                        title: Row(
-                          children: [
-                            Expanded(child: Text(p.name)),
-                            StatusBadge(status: p.checkStatus),
-                          ],
-                        ),
-                        subtitle: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            for (final r in p.reasons) Text('· $r'),
-                            if (p.address != null) Text(p.address!, style: small),
-                            if (p.savedBy != null) Text('${p.savedBy} 저장', style: small),
-                            if (p.checkStatus != null && p.checkNote != null)
-                              Text(p.checkNote!, style: small?.copyWith(color: statusColors[p.checkStatus])),
-                          ],
-                        ),
-                        trailing: p.checkSource == null
-                            ? null
-                            : IconButton(
-                                icon: const Icon(Icons.open_in_new),
-                                tooltip: '구글 지도에서 보기',
-                                onPressed: () => launchUrl(Uri.parse(p.checkSource!)),
-                              ),
-                      ),
-                  ],
-                ),
-        ),
       ],
+    );
+  }
+
+  Widget _beforeCheck(TripMap trip) {
+    final left = trip.daysLeft()!;
+    if (trip.isCheckInDay() && _pins.isNotEmpty) {
+      return Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(color: Brand.main, borderRadius: BorderRadius.circular(16)),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('D-$left · ${koreanDate(trip.departOn!)} 출발',
+                style: const TextStyle(color: Colors.white70, fontSize: 12)),
+            const SizedBox(height: 2),
+            const Text('오늘 핀체크인하는 날',
+                style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton(onPressed: _checkIn, child: const Text('핀체크인하고 도장 받기')),
+            ),
+          ],
+        ),
+      );
+    }
+    final checkIn = trip.checkInDate!;
+    return _infoCard(
+      badge: '출발',
+      badgeValue: left < 0 ? '여행 중' : 'D-$left',
+      title: '${koreanDate(trip.departOn!)} 출발',
+      body: left < 0
+          ? '즐거운 여행 되세요'
+          : '${checkIn.month}월 ${checkIn.day}일 핀체크인(${trip.checkInLabel}) · 저장한 곳이 아직 그대로인지 한 번에 확인하는 날',
+      action: left < 0 ? null : TextButton(onPressed: _setCheckIn, child: const Text('날짜 바꾸기')),
+    );
+  }
+
+  Widget _infoCard({
+    required String badge,
+    required String badgeValue,
+    required String title,
+    required String body,
+    Widget? action,
+  }) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(color: Brand.fill, borderRadius: BorderRadius.circular(14)),
+      child: Row(
+        children: [
+          Container(
+            width: 58,
+            height: 56,
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: Brand.line),
+            ),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(badge, style: const TextStyle(color: Brand.sub, fontSize: 11)),
+                FittedBox(
+                  child: Text(badgeValue,
+                      style: const TextStyle(color: Brand.main, fontSize: 17, fontWeight: FontWeight.w700)),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+                const SizedBox(height: 2),
+                Text(body, style: const TextStyle(color: Brand.sub, fontSize: 12, height: 1.5)),
+              ],
+            ),
+          ),
+          ?action,
+        ],
+      ),
+    );
+  }
+
+  Widget _filterChip(Verdict? v, String label) {
+    final selected = _filter == v;
+    final color = v == null ? Brand.main : verdictColors[v]!;
+    return Padding(
+      padding: const EdgeInsets.only(right: 6),
+      child: ChoiceChip(
+        label: Text(label),
+        selected: selected,
+        showCheckmark: false,
+        onSelected: (_) => setState(() => _filter = v),
+        labelStyle: TextStyle(color: selected ? Colors.white : color, fontWeight: FontWeight.w600, fontSize: 13),
+        selectedColor: color,
+        backgroundColor: Colors.white,
+        side: BorderSide(color: selected ? color : Brand.line),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      ),
+    );
+  }
+
+  Widget _startView() {
+    return Scaffold(
+      backgroundColor: Colors.white,
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                children: [
+                  const Spacer(),
+                  Container(
+                    width: 220,
+                    height: 290,
+                    decoration: const BoxDecoration(
+                      color: Brand.main,
+                      borderRadius: BorderRadius.only(
+                        topLeft: Radius.circular(6),
+                        bottomLeft: Radius.circular(6),
+                        topRight: Radius.circular(22),
+                        bottomRight: Radius.circular(22),
+                      ),
+                      boxShadow: [BoxShadow(color: Color(0x470047AB), blurRadius: 40, offset: Offset(0, 18))],
+                    ),
+                    child: const Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Text('PASSPORT', style: TextStyle(color: Colors.white70, fontSize: 12, letterSpacing: 3)),
+                        SizedBox(height: 18),
+                        Text('PinCheck', style: TextStyle(color: Colors.white, fontSize: 34, fontWeight: FontWeight.w700)),
+                        SizedBox(height: 14),
+                        Icon(Icons.where_to_vote_outlined, color: Colors.white, size: 56),
+                        SizedBox(height: 14),
+                        Text('출발 전에 한 번 더', style: TextStyle(color: Colors.white, fontSize: 13)),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 36),
+                  const Text('저장한 곳,\n아직 그대로일까요?',
+                      textAlign: TextAlign.center, style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700, height: 1.4)),
+                  const SizedBox(height: 10),
+                  const Text('영상에서 본 곳을 지도에 담고\n떠나기 전에 지금도 가능한지 확인해요',
+                      textAlign: TextAlign.center, style: TextStyle(color: Brand.sub, height: 1.6)),
+                  const Spacer(),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton(onPressed: _newTrip, child: const Text('새 여행 지도 만들기')),
+                  ),
+                  const SizedBox(height: 10),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton(onPressed: _joinMap, child: const Text('친구에게 받은 초대로 들어가기')),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _errorView() {
+    return Scaffold(
+      body: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.cloud_off_rounded, size: 48, color: Brand.sub),
+              const SizedBox(height: 12),
+              Text(_error!, textAlign: TextAlign.center),
+              const SizedBox(height: 16),
+              FilledButton(onPressed: _start, child: const Text('다시 연결하기')),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PinCard extends StatelessWidget {
+  const _PinCard({required this.pin, required this.onTap});
+
+  final Pin pin;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = pin;
+    final checked = p.verdict != Verdict.unchecked;
+    return Material(
+      color: Colors.white,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: Brand.line)),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (p.place != null)
+                          Text(p.place!,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(color: Brand.sub, fontSize: 12)),
+                        Text(p.name, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+                      ],
+                    ),
+                  ),
+                  if (checked) SmallStamp(verdict: p.verdict, height: 36),
+                ],
+              ),
+              if (p.headline.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                TodoChip(text: p.headline),
+              ],
+              if (checked && p.checkNote != null) ...[
+                const SizedBox(height: 8),
+                Text(p.checkNote!,
+                    style: TextStyle(color: verdictColors[p.verdict], fontSize: 13, fontWeight: FontWeight.w500)),
+              ],
+              if (p.savedBy != null) ...[
+                const SizedBox(height: 8),
+                Text('${p.savedBy} 담음 · ${ago(p.createdAt)}', style: const TextStyle(color: Brand.sub, fontSize: 12)),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Avatar extends StatelessWidget {
+  const _Avatar({required this.name, this.size = 30, this.index = 0});
+
+  final String name;
+  final double size;
+  final int index;
+
+  static const _colors = [Brand.main, Color(0xFF6D8196), Color(0xFF82C8E5), Brand.button];
+
+  @override
+  Widget build(BuildContext context) {
+    final bg = _colors[index % _colors.length];
+    return Container(
+      width: size,
+      height: size,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(color: bg, shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 2)),
+      child: Text(
+        name.isEmpty ? '?' : name.characters.first,
+        style: TextStyle(color: Colors.white, fontSize: size * 0.4, fontWeight: FontWeight.w700),
+      ),
     );
   }
 }
