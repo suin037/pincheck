@@ -124,6 +124,12 @@ def test_full_flow(monkeypatch):
     result = c.post(f"/maps/{m['id']}/check").json()
     assert {r["status"] for r in result} == {"유효", "변경"}
 
+    # 같은 영상을 다른 지도에서 다시 넣으면 분석 없이 바로 결과가 나옴
+    monkeypatch.setattr(sources, "fetch_video_text", lambda url: (_ for _ in ()).throw(AssertionError("다시 분석함")))
+    m2 = c.post("/maps", json={"name": "다른 지도"}).json()
+    again = c.post(f"/maps/{m2['id']}/analyze", json={"url": FAKE_VIDEO.url}).json()
+    assert again["status"] == "done" and len(again["candidates"]) == len(cands)
+
 
 def test_busy_model_falls_back(monkeypatch):
     from google.genai import errors
@@ -289,7 +295,7 @@ def test_pin_keeps_todo_and_saver_ids(monkeypatch):
 
     c = TestClient(main.app)
     m = c.post("/maps", json={"name": "도쿄"}).json()
-    job = c.post(f"/maps/{m['id']}/analyze", json={"url": FAKE_VIDEO.url}).json()
+    job = c.post(f"/maps/{m['id']}/analyze", json={"url": FAKE_VIDEO.url + "&v=todo"}).json()
     c.post(f"/maps/{m['id']}/pins", json={"job_id": job["id"], "cids": [0], "by": "지원", "by_id": "f00d"})
     pin = c.get(f"/maps/{m['id']}/pins").json()[0]
     assert pin["todo"] == "유자 시오라멘 먹기"

@@ -73,8 +73,9 @@ def edit_map(map_id: str, body: MapEdit):
 def analyze(map_id: str, body: AnalyzeIn, bg: BackgroundTasks):
     # 분석은 오래 걸려서 job만 먼저 돌려주고 뒤에서 처리
     _need_map(map_id)
-    job = db.create_job(map_id, body.url)
-    bg.add_task(pipeline.run_pin_job, job["id"], body.url, body.use_video)
+    job = db.reuse_job(db.create_job(map_id, body.url))
+    if job["status"] == "pending":
+        bg.add_task(pipeline.run_pin_job, job["id"], body.url, body.use_video)
     return job
 
 

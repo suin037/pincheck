@@ -108,6 +108,17 @@ def finish_job(job_id: str, candidates=None, error=None) -> None:
                   (status, _dumps(candidates or []), error, now(), job_id))
 
 
+def reuse_job(job: dict) -> dict:
+    # 같은 영상을 전에 분석해 가게를 찾았으면 그 결과를 바로 씀 (예시 영상, 같은 링크 재공유)
+    with conn() as c:
+        row = c.execute("SELECT candidates FROM jobs WHERE url=? AND status='done' AND candidates != '[]' "
+                        "ORDER BY finished_at DESC LIMIT 1", (job["url"],)).fetchone()
+    if not row:
+        return job
+    finish_job(job["id"], json.loads(row[0]))
+    return get_job(job["id"])
+
+
 def get_job(job_id: str) -> dict | None:
     with conn() as c:
         return _row(c.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone(), JOB_JSON)
