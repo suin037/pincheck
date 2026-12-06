@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'api.dart';
 import 'models.dart';
 import 'theme.dart';
+import 'track.dart';
 
 // 새 여행 지도 만들기. 탑승권을 채우듯 여행지, 이름, 날짜를 받음
 class CreatePage extends StatefulWidget {
@@ -84,6 +85,7 @@ class _CreatePageState extends State<CreatePage> {
       _busy = true;
       _error = null;
     });
+    Track.log('create_submit', screen: 'create', value: _return == null ? 'no_return' : 'with_return');
     try {
       final m = await widget.api.createMap(
         name: name,

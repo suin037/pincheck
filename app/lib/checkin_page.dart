@@ -6,6 +6,7 @@ import 'api.dart';
 import 'models.dart';
 import 'stamp.dart';
 import 'theme.dart';
+import 'track.dart';
 
 // 핀체크인 중 화면. 서버는 결과를 한 번에 돌려줘서, 기다리는 동안 진행을 보여 주고
 // 결과가 오면 가게마다 도장을 하나씩 찍음
@@ -63,8 +64,11 @@ class _CheckInPageState extends State<CheckInPage> {
         });
       }
       setState(() => _finished = true);
+      Track.log('checkin_done', screen: 'checkin', mapId: widget.trip.id,
+          value: 'ok${_count(Verdict.ok)}/issue${_count(Verdict.issue)}/unknown${_count(Verdict.unknown)}');
     } catch (e) {
       _timer?.cancel();
+      Track.log('checkin_error', screen: 'checkin', mapId: widget.trip.id);
       if (mounted) setState(() => _error = '핀체크인하지 못했어요. 서버가 켜져 있는지 확인해 주세요.\n$e');
     }
   }

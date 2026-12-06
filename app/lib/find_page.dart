@@ -4,13 +4,24 @@ import 'api.dart';
 import 'candidate_tile.dart';
 import 'models.dart';
 import 'theme.dart';
+import 'track.dart';
 
 // 공유받은 링크나 붙여넣은 링크로 가게 후보를 찾고, 고른 곳을 지도에 담는 화면
 class FindPage extends StatefulWidget {
-  const FindPage({super.key, required this.api, required this.mapId, this.url, this.by, this.byId});
+  const FindPage({
+    super.key,
+    required this.api,
+    required this.mapId,
+    this.trips = const [],
+    this.url,
+    this.by,
+    this.byId,
+  });
 
   final Api api;
   final String mapId;
+  // 담을 지도를 바꿀 수 있게 내 여행 지도 목록을 받음. 기본은 지금 보는 지도
+  final List<TripMap> trips;
   final String? url;
   final String? by;
   final String? byId;
@@ -27,6 +38,7 @@ class _FindPageState extends State<FindPage> {
   List<Candidate> _candidates = [];
   final Set<int> _chosen = {};
   final _started = Stopwatch();
+  late String _target = widget.mapId;
 
   @override
   void initState() {
@@ -55,6 +67,7 @@ class _FindPageState extends State<FindPage> {
     _started
       ..reset()
       ..start();
+    Track.log('analyze', screen: 'find', mapId: widget.mapId, value: url.contains('instagram') ? 'instagram' : 'youtube');
     try {
       final job = await widget.api.analyze(widget.mapId, url, true);
       _jobId = job['id'].toString();
@@ -65,12 +78,14 @@ class _FindPageState extends State<FindPage> {
       final list = [
         for (final c in result['candidates'] as List) Candidate.fromJson(Map<String, dynamic>.from(c)),
       ];
+      Track.log('candidates', screen: 'find', mapId: widget.mapId, value: list.length);
       setState(() {
         _candidates = list;
         _chosen.addAll(list.where((c) => c.defaultSelected).map((c) => c.cid));
         if (list.isEmpty) _error = '영상에서 가게를 찾지 못했어요.';
       });
     } catch (e) {
+      Track.log('analyze_error', screen: 'find', mapId: widget.mapId, value: e.toString().split('\n').first);
       setState(() => _error = e.toString());
     } finally {
       _started.stop();
@@ -93,8 +108,9 @@ class _FindPageState extends State<FindPage> {
     if (_jobId == null || _chosen.isEmpty) return;
     setState(() => _busy = true);
     try {
-      await widget.api.savePins(widget.mapId, _jobId!, _chosen.toList(), by: widget.by, byId: widget.byId);
-      if (mounted) Navigator.pop(context, _chosen.length);
+      await widget.api.savePins(_target, _jobId!, _chosen.toList(), by: widget.by, byId: widget.byId);
+      Track.log('save_choice', screen: 'find', mapId: _target, value: '${_chosen.length}/${_candidates.length}');
+      if (mounted) Navigator.pop(context, (_chosen.length, _target));
     } catch (e) {
       setState(() {
         _error = e.toString();
@@ -118,7 +134,13 @@ class _FindPageState extends State<FindPage> {
     final showInput = _candidates.isEmpty && !_busy;
     return Scaffold(
       appBar: AppBar(
-        leading: IconButton(icon: const Icon(Icons.close_rounded), onPressed: () => Navigator.pop(context)),
+        leading: IconButton(
+          icon: const Icon(Icons.close_rounded),
+          onPressed: () {
+            Track.log('find_close', screen: 'find', mapId: widget.mapId, value: _candidates.isEmpty ? 'before_result' : 'not_saved');
+            Navigator.pop(context);
+          },
+        ),
         title: Text(_candidates.isEmpty ? '링크로 담기' : '찾은 곳 ${_candidates.length}곳'),
       ),
       body: SafeArea(
@@ -147,12 +169,49 @@ class _FindPageState extends State<FindPage> {
           : SafeArea(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-                child: FilledButton(
-                  onPressed: _busy || _chosen.isEmpty ? null : _save,
-                  child: Text('${_chosen.length}곳 여행 지도에 담기'),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (widget.trips.length > 1) _targetPicker(),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton(
+                        onPressed: _busy || _chosen.isEmpty ? null : _save,
+                        child: Text('${_chosen.length}곳 담기'),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
+    );
+  }
+
+  // 공유로 들어오면 마지막으로 본 지도에 바로 담고, 다른 지도로 바꾸고 싶을 때만 누름
+  Widget _targetPicker() {
+    final current = widget.trips.firstWhere((t) => t.id == _target, orElse: () => widget.trips.first);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: PopupMenuButton<String>(
+        initialValue: _target,
+        onSelected: (id) {
+          Track.log('target_change', screen: 'find', mapId: id);
+          setState(() => _target = id);
+        },
+        itemBuilder: (_) => [
+          for (final t in widget.trips) PopupMenuItem(value: t.id, child: Text(t.name)),
+        ],
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            const Icon(Icons.map_rounded, size: 18, color: Brand.main),
+            const SizedBox(width: 6),
+            Text(current.name, style: const TextStyle(color: Brand.main, fontWeight: FontWeight.w700)),
+            const Text('에 담아요', style: TextStyle(color: Brand.sub)),
+            const Icon(Icons.expand_more_rounded, color: Brand.sub, size: 20),
+          ],
+        ),
+      ),
     );
   }
 

@@ -1,0 +1,101 @@
+"""PinCheck 런칭 데이터 분석 (기말 XyZ 가설 검정)
+
+가설: PinCheck 링크를 보고 들어온 유니크 사용자의 30% 이상은 영상 링크로 장소를 1곳 이상 지도에 담을 것이다.
+H0: p = 0.30, H1: p < 0.30 (왼쪽 단측, 유의수준 0.05)
+
+데이터: 구글시트 PinCheck_DB의 app_events 탭을 CSV로 내려받은 파일
+사용법: python analyze_events.py app_events.csv --exclude 본인id,테스트id --since "2026-12-07 00:00:00"
+"""
+import argparse
+import csv
+import math
+from collections import Counter, defaultdict
+
+FUNNEL = ["open", "find_open", "analyze", "candidates", "saved", "depart_set", "checkin_start"]
+
+
+def binom_less(k, n, p):
+    return sum(math.comb(n, i) * p**i * (1 - p) ** (n - i) for i in range(k + 1))
+
+
+def z_less(k, n, p):
+    z = (k / n - p) / math.sqrt(p * (1 - p) / n)
+    return z, 0.5 * (1 + math.erf(z / math.sqrt(2)))
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("csv")
+    ap.add_argument("--exclude", default="", help="뺄 기기 id(쉼표로 구분): 본인, 테스트 기기")
+    ap.add_argument("--since", default="", help="이 시각 이후 기록만 (예: 2026-12-07 00:00:00)")
+    ap.add_argument("--p0", type=float, default=0.30)
+    args = ap.parse_args()
+    skip = {x.strip() for x in args.exclude.split(",") if x.strip()}
+
+    rows = []
+    with open(args.csv, encoding="utf-8-sig") as f:
+        for r in csv.DictReader(f):
+            if r["id"] in skip or (args.since and r["time_stamp"] < args.since):
+                continue
+            rows.append(r)
+
+    users = defaultdict(lambda: {"utm": "", "device": "", "events": Counter()})
+    for r in rows:
+        u = users[r["id"]]
+        u["utm"] = u["utm"] or r.get("utm", "")
+        u["device"] = u["device"] or r.get("device", "")
+        u["events"][r["event"]] += 1
+
+    opened = {i: u for i, u in users.items() if u["events"]["open"]}
+    n = len(opened)
+    k = sum(1 for u in opened.values() if u["events"]["saved"])
+
+    print(f"기록 {len(rows)}줄, 유니크 사용자 {n}명\n")
+    print("퍼널 (그 행동을 한 번이라도 한 사람 수)")
+    for step in FUNNEL:
+        c = sum(1 for u in opened.values() if u["events"][step])
+        print(f"  {step:14s} {c:3d}명  {c / n:.0%}" if n else f"  {step:14s} 0명")
+
+    if n:
+        z, pz = z_less(k, n, args.p0)
+        print(f"\n[가설 검정] 성공(1곳 이상 담음) {k}/{n} = {k / n:.1%}, H0 p = {args.p0:.0%} (왼쪽 단측)")
+        print(f"  z검정: z = {z:.2f}, p = {pz:.4f}")
+        print(f"  이항 정확검정: p = {binom_less(k, n, args.p0):.4f}")
+        print("  → p < 0.05 이면 H0 기각(30%에 못 미침), 아니면 H0를 기각하지 못함")
+
+        print("\n[채널별] 성공/사용자")
+        by = defaultdict(lambda: [0, 0])
+        for u in opened.values():
+            key = u["utm"] or "(없음)"
+            by[key][0] += 1
+            by[key][1] += int(u["events"]["saved"] > 0)
+        for ch, (cn, ck) in sorted(by.items()):
+            print(f"  {ch:12s} {ck}/{cn}")
+
+        print("\n[기기별] 성공/사용자")
+        dev = defaultdict(lambda: [0, 0])
+        for u in opened.values():
+            dev[u["device"] or "(없음)"][0] += 1
+            dev[u["device"] or "(없음)"][1] += int(u["events"]["saved"] > 0)
+        for d, (cn, ck) in sorted(dev.items()):
+            print(f"  {d:12s} {ck}/{cn}")
+
+    print("\n[행동별 횟수]")
+    for ev, c in Counter(r["event"] for r in rows).most_common():
+        print(f"  {ev:16s} {c}")
+
+    print("\n[장소 상세를 어디서 열었나]", dict(Counter(r["value"] for r in rows if r["event"] == "detail_open")))
+    print("[원본 영상을 어디서 눌렀나]", dict(Counter(r["screen"] for r in rows if r["event"] == "video_open")))
+    print("[목록 스크롤 깊이(%)]", dict(Counter(r["value"] for r in rows if r["event"] == "scroll")))
+    print("[링크 종류]", dict(Counter(r["value"] for r in rows if r["event"] == "analyze")))
+
+    with open("users_summary.csv", "w", newline="", encoding="utf-8-sig") as f:
+        w = csv.writer(f)
+        w.writerow(["id", "utm", "device", *FUNNEL, "success"])
+        for i, u in opened.items():
+            w.writerow([i, u["utm"], u["device"], *[u["events"][s] for s in FUNNEL], int(u["events"]["saved"] > 0)])
+    print("\n사람별 요약은 users_summary.csv 에 저장")
+
+
+if __name__ == "__main__":
+    main()

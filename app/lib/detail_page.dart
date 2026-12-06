@@ -5,6 +5,7 @@ import 'candidate_tile.dart';
 import 'models.dart';
 import 'stamp.dart';
 import 'theme.dart';
+import 'track.dart';
 
 // 장소 하나를 눌렀을 때: 누가 왜 담았는지, 원본 영상, 핀체크인 결과
 class DetailPage extends StatelessWidget {
@@ -81,7 +82,10 @@ class DetailPage extends StatelessWidget {
                     icon: Icons.play_circle_fill_rounded,
                     title: jump ? '원본 영상 ${formatTime(p.timeSec!)}부터 보기' : '원본 영상 보기',
                     subtitle: '이 가게가 나온 장면으로 바로 가요',
-                    onTap: () => _open(video),
+                    onTap: () {
+                      Track.log('video_open', screen: 'detail', value: p.name);
+                      _open(video);
+                    },
                   ),
                 ],
                 if (p.mapsUrl != null) ...[
@@ -90,7 +94,10 @@ class DetailPage extends StatelessWidget {
                     icon: Icons.map_rounded,
                     title: '구글 지도에서 보기',
                     subtitle: p.address ?? '정확한 위치와 길찾기',
-                    onTap: () => _open(p.mapsUrl!),
+                    onTap: () {
+                      Track.log('maps_open', screen: 'detail', value: p.name);
+                      _open(p.mapsUrl!);
+                    },
                   ),
                 ],
               ],
@@ -113,7 +120,10 @@ class DetailPage extends StatelessWidget {
           Text(p.checkNote!, style: TextStyle(color: color, fontWeight: FontWeight.w600, height: 1.45)),
           if (p.checkSource != null)
             GestureDetector(
-              onTap: () => _open(p.checkSource!),
+              onTap: () {
+                Track.log('source_open', screen: 'detail', value: p.name);
+                _open(p.checkSource!);
+              },
               child: const Padding(
                 padding: EdgeInsets.only(top: 6),
                 child: Text('확인한 곳 열기', style: TextStyle(color: Brand.main, fontSize: 13)),

@@ -18,6 +18,7 @@ import 'pin_map.dart';
 import 'share.dart';
 import 'stamp.dart';
 import 'theme.dart';
+import 'track.dart';
 import 'trips.dart';
 
 class HomePage extends StatefulWidget {
@@ -68,6 +69,8 @@ class _HomePageState extends State<HomePage> {
         _memberId = List.generate(8, (_) => Random.secure().nextInt(16).toRadixString(16)).join();
         await prefs.setString('member_id', _memberId!);
       }
+      await Track.start(_memberId!);
+      Track.log('open', screen: 'app', value: invitedMapId() == null ? 'direct' : 'invited');
       final invited = invitedMapId();
       if (invited != null && await _api.getMap(invited) != null) {
         await Trips.open(invited);
@@ -127,6 +130,7 @@ class _HomePageState extends State<HomePage> {
     final checked = _pins.any((p) => p.checkedAt != null);
     if (trip.isCheckInDay() && !checked && _pins.isNotEmpty && !await Trips.popupShown(trip.id, today)) {
       await Trips.markPopup(trip.id, today);
+      Track.log('popup_shown', screen: 'home', mapId: trip.id);
       if (mounted) await _checkInPopup();
     }
   }
@@ -143,6 +147,7 @@ class _HomePageState extends State<HomePage> {
       ..sort((a, b) => b.createdAt!.compareTo(a.createdAt!));
     if (news.isEmpty || !news.first.hasPosition) return;
     setState(() => _bubble = news.first);
+    Track.log('friend_news', screen: 'home', mapId: _trip!.id, value: news.length);
     await Future.delayed(const Duration(milliseconds: 600));
     await _map.currentState?.focus(news.first);
   }
@@ -201,6 +206,7 @@ class _HomePageState extends State<HomePage> {
   Future<void> _copyInvite() async {
     if (_trip == null) return;
     await Clipboard.setData(ClipboardData(text: inviteLink(_trip!.id)));
+    Track.log('invite_copy', screen: 'home', mapId: _trip!.id);
     _toast('초대 링크를 복사했어요. 같이 갈 친구에게 보내 주세요');
   }
 
@@ -213,6 +219,7 @@ class _HomePageState extends State<HomePage> {
       return;
     }
     await _openTrip(id);
+    Track.log('join_map', screen: 'drawer', mapId: id);
     _toast('친구 여행 지도에 들어왔어요');
   }
 
@@ -222,6 +229,8 @@ class _HomePageState extends State<HomePage> {
       MaterialPageRoute(builder: (_) => CreatePage(api: _api)),
     );
     if (trip == null) return;
+    Track.log('map_created', screen: 'create', mapId: trip.id, value: trip.checkOn == null ? 'checkin_default' : 'checkin_custom');
+    if (trip.departOn != null) Track.log('depart_set', screen: 'create', mapId: trip.id);
     setState(() => _loading = true);
     await _openTrip(trip.id);
     setState(() => _loading = false);
@@ -241,6 +250,7 @@ class _HomePageState extends State<HomePage> {
     );
     if (picked == null || _trip == null) return;
     final m = await _api.editMap(_trip!.id, {'depart_on': isoDate(picked)});
+    Track.log('depart_set', screen: 'home', mapId: _trip!.id);
     setState(() => _trip = TripMap.fromJson(m));
     _loadTrips();
   }
@@ -262,33 +272,51 @@ class _HomePageState extends State<HomePage> {
     );
     if (picked == null) return;
     final m = await _api.editMap(trip.id, {'check_on': isoDate(picked) == isoDate(dayBefore) ? null : isoDate(picked)});
+    Track.log('checkin_date', screen: 'home', mapId: trip.id, value: depart.difference(picked).inDays);
     setState(() => _trip = TripMap.fromJson(m));
     _loadTrips();
   }
 
   Future<void> _openFind([String? url]) async {
     if (_trip == null) return;
+    Track.log('find_open', screen: 'home', mapId: _trip!.id, value: url == null ? 'plus_button' : 'share');
     if (_nickname == null) await _askNickname();
     if (!mounted) return;
-    final n = await Navigator.push<int>(
+    final saved = await Navigator.push<(int, String)>(
       context,
       MaterialPageRoute(
-        builder: (_) => FindPage(api: _api, mapId: _trip!.id, url: url, by: _nickname, byId: _memberId),
+        builder: (_) => FindPage(
+          api: _api,
+          mapId: _trip!.id,
+          trips: _trips,
+          url: url,
+          by: _nickname,
+          byId: _memberId,
+        ),
       ),
     );
-    if (n != null && n > 0) {
+    if (saved == null || saved.$1 == 0) return;
+    final (n, mapId) = saved;
+    Track.log('saved', screen: 'find', mapId: mapId, value: n);
+    // 다른 지도에 담았으면 그 지도로 넘어가서 바로 보여 줌
+    if (mapId != _trip!.id) {
+      await _openTrip(mapId);
+    } else {
       await _loadPins();
-      _toast('$n곳을 여행 지도에 담았어요');
     }
+    final name = _trip?.name ?? '여행 지도';
+    _toast('$name에 $n곳을 담았어요');
   }
 
-  void _openDetail(Pin p) {
+  void _openDetail(Pin p, [String from = 'card']) {
+    Track.log('detail_open', screen: 'home', mapId: _trip?.id, value: from);
     setState(() => _bubble = null);
     Navigator.push(context, MaterialPageRoute(builder: (_) => DetailPage(pin: p, trip: _trip)));
   }
 
   Future<void> _checkIn() async {
     if (_trip == null || _pins.isEmpty) return;
+    Track.log('checkin_start', screen: 'home', mapId: _trip!.id, value: _pins.length);
     final done = await Navigator.push<bool>(
       context,
       MaterialPageRoute(builder: (_) => CheckInPage(api: _api, trip: _trip!, pins: _pins)),
@@ -352,13 +380,17 @@ class _HomePageState extends State<HomePage> {
                     child: FilledButton(
                       onPressed: () {
                         Navigator.pop(ctx);
+                        Track.log('popup_go', screen: 'popup', mapId: trip.id);
                         _checkIn();
                       },
                       child: const Text('핀체크인하고 도장 받기'),
                     ),
                   ),
                   TextButton(
-                    onPressed: () => Navigator.pop(ctx),
+                    onPressed: () {
+                      Track.log('popup_later', screen: 'popup', mapId: trip.id);
+                      Navigator.pop(ctx);
+                    },
                     child: const Text('나중에 할게요', style: TextStyle(color: Brand.sub)),
                   ),
                   const Text('가게마다 홈페이지와 지도를 보고 1분 안에 끝나요',
@@ -379,7 +411,10 @@ class _HomePageState extends State<HomePage> {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
     if (_error != null) return _errorView();
-    if (_trip == null) return _startView();
+    if (_trip == null) {
+      Track.once('start_view', 'view', screen: 'start');
+      return _startView();
+    }
 
     final h = MediaQuery.of(context).size.height;
     final top = MediaQuery.of(context).padding.top;
@@ -418,7 +453,7 @@ class _HomePageState extends State<HomePage> {
             child: PinMap(
               key: _map,
               pins: _pins,
-              onPinTap: _openDetail,
+              onPinTap: (p) => _openDetail(p, 'map_pin'),
               onMapTap: () => setState(() => _bubble = null),
               topPadding: top + 80,
               bottomPadding: h * _sheetStart,
@@ -456,6 +491,7 @@ class _HomePageState extends State<HomePage> {
           NotificationListener<DraggableScrollableNotification>(
             onNotification: (n) {
               setState(() => _sheet = n.extent);
+              if (n.extent > 0.6) Track.once('sheet_${_trip?.id}', 'sheet_open', screen: 'home', mapId: _trip?.id);
               return false;
             },
             child: DraggableScrollableSheet(
@@ -487,7 +523,10 @@ class _HomePageState extends State<HomePage> {
             IconButton.filledTonal(
               tooltip: '내 여권',
               style: IconButton.styleFrom(backgroundColor: Brand.soft, foregroundColor: Brand.main),
-              onPressed: () => _scaffold.currentState?.openDrawer(),
+              onPressed: () {
+                Track.log('drawer_open', screen: 'home', mapId: _trip?.id);
+                _scaffold.currentState?.openDrawer();
+              },
               icon: const Icon(Icons.badge_rounded),
             ),
             const SizedBox(width: 6),
@@ -544,7 +583,7 @@ class _HomePageState extends State<HomePage> {
             borderRadius: BorderRadius.circular(18),
             child: InkWell(
               borderRadius: BorderRadius.circular(18),
-              onTap: () => _openDetail(p),
+              onTap: () => _openDetail(p, 'bubble'),
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
                 child: Column(
@@ -626,7 +665,16 @@ class _HomePageState extends State<HomePage> {
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
         boxShadow: [BoxShadow(color: Color(0x141A1F36), blurRadius: 24, offset: Offset(0, -6))],
       ),
-      child: ListView(
+      child: NotificationListener<ScrollNotification>(
+        onNotification: (n) {
+          final max = n.metrics.maxScrollExtent;
+          if (max > 0) {
+            final step = (n.metrics.pixels / max * 4).floor().clamp(0, 4) * 25;
+            if (step > 0) Track.once('scroll_${_trip?.id}_$step', 'scroll', screen: 'home', mapId: _trip?.id, value: step);
+          }
+          return false;
+        },
+        child: ListView(
         controller: scroll,
         // 넓은 화면(웹)에서는 가운데 640px 안에만 보여 줌
         padding: EdgeInsets.fromLTRB(
@@ -689,6 +737,7 @@ class _HomePageState extends State<HomePage> {
               ),
             ),
         ],
+        ),
       ),
     );
   }
@@ -836,7 +885,10 @@ class _HomePageState extends State<HomePage> {
         label: Text(label),
         selected: selected,
         showCheckmark: false,
-        onSelected: (_) => setState(() => _filter = v),
+        onSelected: (_) {
+          Track.log('filter', screen: 'home', mapId: _trip?.id, value: v?.name ?? 'all');
+          setState(() => _filter = v);
+        },
         labelStyle: TextStyle(color: selected ? Colors.white : color, fontWeight: FontWeight.w600, fontSize: 13),
         selectedColor: color,
         backgroundColor: Colors.white,
@@ -1046,7 +1098,10 @@ class _PinCard extends StatelessWidget {
                   borderRadius: BorderRadius.circular(10),
                   child: InkWell(
                     borderRadius: BorderRadius.circular(10),
-                    onTap: () => launchUrl(Uri.parse(video), mode: LaunchMode.externalApplication),
+                    onTap: () {
+                      Track.log('video_open', screen: 'card', value: p.name);
+                      launchUrl(Uri.parse(video), mode: LaunchMode.externalApplication);
+                    },
                     child: Padding(
                       padding: const EdgeInsets.fromLTRB(6, 6, 12, 6),
                       child: Row(
