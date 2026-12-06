@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'theme.dart';
@@ -17,35 +18,43 @@ class Onboarding extends StatefulWidget {
 const _steps = [
   (
     image: 'assets/onboarding/ob1.png',
-    spot: Rect.fromLTWH(0.05, 0.62, 0.9, 0.12),
+    spot: Rect.fromLTWH(0.05, 0.80, 0.90, 0.056),
     tip: '공유 → 링크 복사',
     title: '유튜브·인스타에서\n여행 영상 링크를 복사해요.',
   ),
   (
     image: 'assets/onboarding/ob2.png',
-    spot: Rect.fromLTWH(0.05, 0.25, 0.9, 0.1),
-    tip: '여기에 붙여넣고 가게 찾기',
+    spot: Rect.fromLTWH(0.045, 0.241, 0.91, 0.138),
+    tip: '붙여넣고 가게 찾기',
     title: 'PinCheck에 붙여넣으면\n영상 속 가게를 찾아 줘요.',
   ),
   (
     image: 'assets/onboarding/ob3.png',
-    spot: Rect.fromLTWH(0.05, 0.2, 0.9, 0.22),
-    tip: '가게 + 하고 싶었던 것 + 그 장면',
+    spot: Rect.fromLTWH(0.045, 0.171, 0.91, 0.162),
+    tip: '가게 · 하고 싶은 것 · 그 장면',
     title: '왜 가고 싶었는지까지\n같이 담겨요.',
   ),
   (
     image: 'assets/onboarding/ob4.png',
-    spot: Rect.fromLTWH(0.05, 0.5, 0.9, 0.3),
-    tip: '친구가 담은 곳도 여기에',
+    spot: Rect.fromLTWH(0.055, 0.082, 0.89, 0.262),
+    tip: '친구가 담은 곳과 이유',
     title: '친구와 같은 지도에\n같이 쌓아요.',
   ),
   (
     image: 'assets/onboarding/ob5.png',
-    spot: Rect.fromLTWH(0.05, 0.3, 0.9, 0.25),
+    spot: Rect.fromLTWH(0.045, 0.35, 0.91, 0.088),
     tip: '문 닫은 곳은 빨간 도장',
     title: '출발 전 핀체크인으로\n아직 그대로인지 확인해요.',
   ),
 ];
+
+// 안드로이드 앱에서는 첫 장을 "공유 → PinCheck"로 보여 줌
+const _appFirst = (
+  image: 'assets/onboarding/ob1_app.png',
+  spot: Rect.fromLTWH(0.295, 0.805, 0.14, 0.09),
+  tip: '공유 → PinCheck',
+  title: '유튜브·인스타에서\n공유 → PinCheck를 눌러요.',
+);
 
 // 캡처 이미지 비율 (가로/세로). 휴대폰 캡처 기준
 const _ratio = 1080 / 2640;
@@ -82,7 +91,7 @@ class _OnboardingState extends State<Onboarding> with SingleTickerProviderStateM
 
   @override
   Widget build(BuildContext context) {
-    final s = _steps[_i];
+    final s = (_i == 0 && !kIsWeb) ? _appFirst : _steps[_i];
     return Scaffold(
       backgroundColor: Brand.ink,
       body: SafeArea(
