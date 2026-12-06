@@ -71,7 +71,9 @@ class _HomePageState extends State<HomePage> {
       // 이름은 바뀔 수 있어서, 저장한 사람은 기기마다 만든 id로 구분
       _memberId = prefs.getString('member_id');
       if (_memberId == null) {
-        _memberId = List.generate(8, (_) => Random.secure().nextInt(16).toRadixString(16)).join();
+        // 초기화한 적 있는 기기(데모·촬영용)는 dev로 시작해서 분석에서 빠지게 함
+        final dev = prefs.getBool('dev') ?? false;
+        _memberId = (dev ? 'dev' : '') + List.generate(8, (_) => Random.secure().nextInt(16).toRadixString(16)).join();
         await prefs.setString('member_id', _memberId!);
       }
       await Track.start(_memberId!);
@@ -282,6 +284,32 @@ class _HomePageState extends State<HomePage> {
     _loadTrips();
   }
 
+  // 데모·화면 촬영용: 이 기기에 저장된 것(지도 목록, 이름, 온보딩 본 기록)을 지우고 처음 들어온 상태로
+  // 서버에 있는 지도는 지우지 않음
+  Future<void> _reset() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('처음부터 다시 할까요?'),
+        content: const Text('이 기기에 저장된 여행 지도 목록, 이름, 온보딩 기록을 모두 지우고 처음 화면으로 돌아가요.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('취소')),
+          TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('초기화')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    Track.log('reset', screen: 'drawer');
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.clear();
+    await prefs.setBool('dev', true);
+    if (!mounted) return;
+    Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute(builder: (_) => const HomePage()),
+      (_) => false,
+    );
+  }
+
   Future<void> _openFind([String? url]) async {
     if (_trip == null) return;
     Track.log('find_open', screen: 'home', mapId: _trip!.id,
@@ -468,6 +496,10 @@ class _HomePageState extends State<HomePage> {
         onKeep: () {
           _scaffold.currentState?.closeDrawer();
           showKeepUsing(context, from: 'drawer');
+        },
+        onReset: () {
+          _scaffold.currentState?.closeDrawer();
+          _reset();
         },
         ),
       ),

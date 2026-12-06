@@ -35,16 +35,19 @@ def main():
     rows = []
     with open(args.csv, encoding="utf-8-sig") as f:
         for r in csv.DictReader(f):
-            if r["id"] in skip or (args.since and r["time_stamp"] < args.since):
+            # 앱에서 초기화한 기기(데모·촬영용)는 id가 dev로 시작해서 자동으로 뺌
+            if r["id"] in skip or r["id"].startswith("dev") or (args.since and r["time_stamp"] < args.since):
                 continue
             rows.append(r)
 
-    users = defaultdict(lambda: {"utm": "", "device": "", "events": Counter()})
+    users = defaultdict(lambda: {"utm": "", "device": "", "events": Counter(), "own": False})
     for r in rows:
         u = users[r["id"]]
         u["utm"] = u["utm"] or r.get("utm", "")
         u["device"] = u["device"] or r.get("device", "")
         u["events"][r["event"]] += 1
+        if r["event"] == "saved" and r.get("value", "").endswith("own"):
+            u["own"] = True
 
     opened = {i: u for i, u in users.items() if u["events"]["open"]}
     n = len(opened)
@@ -62,6 +65,12 @@ def main():
         print(f"  z검정: z = {z:.2f}, p = {pz:.4f}")
         print(f"  이항 정확검정: p = {binom_less(k, n, args.p0):.4f}")
         print("  → p < 0.05 이면 H0 기각(30%에 못 미침), 아니면 H0를 기각하지 못함")
+        ko = sum(1 for u in opened.values() if u["own"])
+        print(f"\n[추가 분석] 예시가 아닌 자기 링크로 담은 사람 {ko}/{n} = {ko / n:.1%}")
+        print("\n[계속 쓰겠다는 신호 (가설 아님)]")
+        for ev, name in [("onboard_done", "온보딩 끝까지"), ("onboard_skip", "온보딩 건너뜀"), ("keep_view", "계속 쓰기 안내 봄"),
+                         ("apk_click", "앱 받기 누름"), ("home_screen_tip", "홈 화면 추가 안내 누름"), ("signup", "이용권 이메일 남김")]:
+            print(f"  {name:16s} {sum(1 for u in opened.values() if u['events'][ev])}명")
 
         print("\n[채널별] 성공/사용자")
         by = defaultdict(lambda: [0, 0])

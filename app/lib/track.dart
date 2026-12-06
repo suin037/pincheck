@@ -17,6 +17,7 @@ class Track {
 
   static Future<void> start(String memberId) async {
     _member = memberId;
+    _once.clear();
     final prefs = await SharedPreferences.getInstance();
     // 처음 들어온 홍보 채널(?utm=)을 기억해서 이후 기록에도 붙임
     final fromLink = kIsWeb ? Uri.base.queryParameters['utm'] : null;
