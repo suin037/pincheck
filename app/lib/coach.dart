@@ -2,31 +2,24 @@ import 'package:flutter/material.dart';
 
 import 'theme.dart';
 
-// 실제 화면 위에서 눌러 볼 곳만 밝게 비추고 말풍선을 띄우는 덮개
-// passThrough면 비춘 곳을 실제로 누를 수 있고, 아니면 아무 데나 누르면 onTap
+// 화면을 가리지 않고, 눌러 볼 곳 테두리만 반짝이며 옆에 말풍선으로 "누르면 무엇이 되는지" 알려 줌
+// 덮개는 터치를 모두 통과시켜서 사용자가 실제 화면을 그대로 누름
+typedef CoachTip = (GlobalKey key, String text);
+
 class Coach extends StatefulWidget {
-  const Coach({
-    super.key,
-    required this.child,
-    this.target,
-    this.text = '',
-    this.passThrough = true,
-    this.onTap,
-  });
+  const Coach({super.key, required this.child, this.tips = const []});
 
   final Widget child;
-  final GlobalKey? target;
-  final String text;
-  final bool passThrough;
-  final VoidCallback? onTap;
+  final List<CoachTip> tips;
 
   @override
   State<Coach> createState() => _CoachState();
 }
 
 class _CoachState extends State<Coach> with SingleTickerProviderStateMixin {
-  Rect? _rect;
-  late final _pulse = AnimationController(vsync: this, duration: const Duration(milliseconds: 1400))..repeat();
+  List<Rect?> _rects = [];
+  late final _pulse = AnimationController(vsync: this, duration: const Duration(milliseconds: 1200))
+    ..repeat(reverse: true);
 
   @override
   void dispose() {
@@ -34,119 +27,121 @@ class _CoachState extends State<Coach> with SingleTickerProviderStateMixin {
     super.dispose();
   }
 
+  Rect? _find(GlobalKey key) {
+    final t = key.currentContext?.findRenderObject();
+    final me = context.findRenderObject();
+    if (t is RenderBox && me is RenderBox && t.attached && t.hasSize) {
+      return t.localToGlobal(Offset.zero, ancestor: me) & t.size;
+    }
+    return null;
+  }
+
   // 화면이 그려진 뒤 대상 위치를 재고, 바뀌었으면 다시 그림
   void _measure() {
     if (!mounted) return;
-    Rect? r;
-    final t = widget.target?.currentContext?.findRenderObject();
-    final me = context.findRenderObject();
-    if (t is RenderBox && me is RenderBox && t.attached && t.hasSize) {
-      r = t.localToGlobal(Offset.zero, ancestor: me) & t.size;
-    }
-    final a = _rect;
-    final same = (r == null || a == null)
-        ? r == a
-        : (r.left - a.left).abs() < 0.5 &&
-            (r.top - a.top).abs() < 0.5 &&
-            (r.width - a.width).abs() < 0.5 &&
-            (r.height - a.height).abs() < 0.5;
-    if (!same) setState(() => _rect = r);
+    final next = [for (final t in widget.tips) _find(t.$1)];
+    bool near(Rect? a, Rect? b) =>
+        (a == null || b == null) ? a == b : (a.topLeft - b.topLeft).distance < 0.5 && (a.width - b.width).abs() < 0.5 && (a.height - b.height).abs() < 0.5;
+    final same = next.length == _rects.length && [for (var i = 0; i < next.length; i++) near(next[i], _rects[i])].every((x) => x);
+    if (!same) setState(() => _rects = next);
   }
 
   @override
   Widget build(BuildContext context) {
-    if (widget.target != null) WidgetsBinding.instance.addPostFrameCallback((_) => _measure());
-    final r = widget.target == null ? null : _rect;
+    if (widget.tips.isNotEmpty || _rects.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _measure());
+    }
     return LayoutBuilder(builder: (context, box) {
-      final below = r != null && r.center.dy < box.maxHeight * 0.55;
+      final items = <Widget>[];
+      for (var i = 0; i < widget.tips.length && i < _rects.length; i++) {
+        final r = _rects[i];
+        if (r != null) items.addAll(_tip(r, widget.tips[i].$2, box.biggest));
+      }
       return Stack(
         children: [
           widget.child,
-          if (r != null) ...[
-            Positioned.fill(
-              child: GestureDetector(
-                behavior: HitTestBehavior.deferToChild,
-                onTap: widget.onTap,
-                child: CustomPaint(painter: _Dim(r, widget.passThrough)),
-              ),
+          // 터치는 모두 아래 실제 화면으로
+          Positioned.fill(
+            child: IgnorePointer(
+              child: Material(type: MaterialType.transparency, child: Stack(children: items)),
             ),
-            Positioned(
-              left: r.center.dx - 30,
-              top: r.center.dy - 30,
-              child: IgnorePointer(
-                child: AnimatedBuilder(
-                  animation: _pulse,
-                  builder: (_, __) => Transform.scale(
-                    scale: 0.6 + 0.7 * _pulse.value,
-                    child: Container(
-                      width: 60,
-                      height: 60,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        border: Border.all(color: Brand.main.withValues(alpha: 1 - _pulse.value), width: 3),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            Positioned(
-              left: 20,
-              right: 20,
-              top: below ? r.bottom + 14 : null,
-              bottom: below ? null : box.maxHeight - r.top + 14,
-              child: IgnorePointer(
-                child: Center(
-                  child: Container(
-                    constraints: const BoxConstraints(maxWidth: 420),
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(14),
-                      boxShadow: const [BoxShadow(color: Colors.black38, blurRadius: 16)],
-                    ),
-                    child: Text(
-                      widget.text,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(color: Brand.ink, fontWeight: FontWeight.w600, height: 1.5),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ],
+          ),
         ],
       );
     });
   }
+
+  List<Widget> _tip(Rect r, String text, Size size) {
+    const gap = 12.0;
+    final w = (size.width - 32).clamp(160.0, 300.0);
+    final left = (r.center.dx - w / 2).clamp(16.0, size.width - w - 16);
+    final arrowX = (r.center.dx - left).clamp(18.0, w - 18);
+    final below = r.center.dy < size.height * 0.55;
+    final bubble = Container(
+      width: w,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+      decoration: BoxDecoration(
+        color: Brand.main,
+        borderRadius: BorderRadius.circular(12),
+        boxShadow: const [BoxShadow(color: Color(0x401A1F36), blurRadius: 14, offset: Offset(0, 4))],
+      ),
+      child: Text(text, style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w600, height: 1.45)),
+    );
+    final arrow = Padding(
+      padding: EdgeInsets.only(left: arrowX - 8),
+      child: CustomPaint(size: const Size(16, 8), painter: _Arrow(up: below)),
+    );
+    return [
+      // 반짝이는 테두리
+      Positioned.fromRect(
+        rect: r.inflate(5),
+        child: AnimatedBuilder(
+          animation: _pulse,
+          builder: (_, __) => DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: Brand.main.withValues(alpha: 0.35 + 0.65 * _pulse.value), width: 2.5),
+              boxShadow: [BoxShadow(color: Brand.main.withValues(alpha: 0.35 * _pulse.value), blurRadius: 16, spreadRadius: 2)],
+            ),
+          ),
+        ),
+      ),
+      Positioned(
+        left: left,
+        top: below ? r.bottom + gap : null,
+        bottom: below ? null : size.height - r.top + gap,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: below ? [arrow, bubble] : [bubble, arrow],
+        ),
+      ),
+    ];
+  }
 }
 
-class _Dim extends CustomPainter {
-  _Dim(this.hole, this.passThrough);
+class _Arrow extends CustomPainter {
+  _Arrow({required this.up});
 
-  final Rect hole;
-  final bool passThrough;
-
-  RRect get _r => RRect.fromRectAndRadius(hole.inflate(6), const Radius.circular(14));
+  final bool up;
 
   @override
-  void paint(Canvas canvas, Size size) {
-    final all = Path()..addRect(Offset.zero & size);
-    final cut = Path()..addRRect(_r);
-    canvas.drawPath(Path.combine(PathOperation.difference, all, cut), Paint()..color = Colors.black.withValues(alpha: 0.6));
-    canvas.drawRRect(
-      _r,
-      Paint()
-        ..color = Colors.white
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2,
-    );
+  void paint(Canvas canvas, Size s) {
+    final p = Path();
+    if (up) {
+      p
+        ..moveTo(0, s.height)
+        ..lineTo(s.width / 2, 0)
+        ..lineTo(s.width, s.height);
+    } else {
+      p
+        ..moveTo(0, 0)
+        ..lineTo(s.width / 2, s.height)
+        ..lineTo(s.width, 0);
+    }
+    canvas.drawPath(p..close(), Paint()..color = Brand.main);
   }
 
-  // 비춘 곳은 아래 실제 버튼이 눌리게 통과
   @override
-  bool? hitTest(Offset position) => passThrough ? !_r.contains(position) : true;
-
-  @override
-  bool shouldRepaint(_Dim old) => old.hole != hole || old.passThrough != passThrough;
+  bool shouldRepaint(_Arrow old) => old.up != up;
 }

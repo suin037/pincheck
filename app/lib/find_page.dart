@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'api.dart';
 import 'candidate_tile.dart';
@@ -28,7 +29,7 @@ class FindPage extends StatefulWidget {
   final String? url;
   final String? by;
   final String? byId;
-  // 예시 영상으로 들어오면 링크만 채워 두고 사용자가 직접 눌러 보게 안내
+  // 예시 영상 링크를 복사해 들어오면, 붙여넣기 → 가게 찾기 → 담기를 직접 해 보게 말풍선으로 안내
   final bool guide;
 
   @override
@@ -44,19 +45,27 @@ class _FindPageState extends State<FindPage> {
   final Set<int> _chosen = {};
   final _started = Stopwatch();
   late String _target = widget.mapId;
-  // 안내 단계: press(가게 찾기 누르기) → look(찾은 가게 보기) → save(담기 누르기) → null
+  // 안내 단계: paste(붙여넣기) → press(가게 찾기) → pick(고르고 담기) → null
   String? _step;
+  final _fieldKey = GlobalKey();
   final _findKey = GlobalKey();
   final _firstKey = GlobalKey();
   final _saveKey = GlobalKey();
 
+  void _go(String? step) {
+    if (step == _step) return;
+    setState(() => _step = step);
+    if (step != null) Track.log('guide', screen: 'find', mapId: widget.mapId, value: step);
+  }
+
   @override
   void initState() {
     super.initState();
-    if (widget.guide && widget.url != null) {
-      _link.text = widget.url!;
-      _step = 'press';
-      Track.log('guide', screen: 'find', mapId: widget.mapId, value: 'press');
+    _link.addListener(() {
+      if (_step == 'paste' && _link.text.trim().isNotEmpty) _go('press');
+    });
+    if (widget.guide) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _go('paste'));
     } else if (widget.url != null) {
       _link.text = widget.url!;
       WidgetsBinding.instance.addPostFrameCallback((_) => _analyze());
@@ -99,9 +108,8 @@ class _FindPageState extends State<FindPage> {
         _candidates = list;
         _chosen.addAll(list.where((c) => c.defaultSelected).map((c) => c.cid));
         if (list.isEmpty) _error = '영상에서 가게를 찾지 못했어요.';
-        if (_step != null) _step = list.isEmpty ? null : 'look';
       });
-      if (_step == 'look') Track.log('guide', screen: 'find', mapId: widget.mapId, value: 'look');
+      if (_step != null) _go(list.isEmpty ? null : 'pick');
     } catch (e) {
       Track.log('analyze_error', screen: 'find', mapId: widget.mapId, value: e.toString().split('\n').first);
       setState(() => _error = e.toString());
@@ -151,22 +159,17 @@ class _FindPageState extends State<FindPage> {
   @override
   Widget build(BuildContext context) {
     final showInput = _candidates.isEmpty && !_busy;
-    final coach = switch (_step) {
-      'press' when showInput => (_findKey, '예시 영상 링크를 넣어 두었어요\n\'가게 찾기\'를 눌러 보세요', true),
-      'look' => (_firstKey, '영상에서 찾은 가게예요\n가게 이름과 하고 싶었던 것, 그 장면까지 찾아요\n(눌러서 계속)', false),
-      'save' => (_saveKey, '마음에 드는 곳만 골라\n지도에 담아 보세요', true),
-      _ => null,
+    final List<CoachTip> tips = switch (_step) {
+      'paste' when showInput => [(_fieldKey, '복사한 예시 링크를 여기에 붙여넣어 보세요\n(Ctrl+V · 길게 눌러 붙여넣기 · 오른쪽 아이콘)')],
+      'press' when showInput => [(_findKey, '누르면 영상을 보고 가게와\n하고 싶었던 것을 찾아요')],
+      'pick' => [
+          (_firstKey, '찾은 가게 · 하고 싶었던 것 · 영상 속 장면이에요\n담고 싶은 곳만 체크해요'),
+          (_saveKey, '누르면 체크한 곳이 내 여행 지도에 담겨요'),
+        ],
+      _ => const [],
     };
     return Coach(
-      target: coach?.$1,
-      text: coach?.$2 ?? '',
-      passThrough: coach?.$3 ?? true,
-      // look은 아무 데나 누르면 다음, 나머지는 어두운 곳을 누르면 안내를 끔
-      onTap: () {
-        final next = _step == 'look' ? 'save' : null;
-        Track.log('guide', screen: 'find', mapId: widget.mapId, value: next ?? 'skip_$_step');
-        setState(() => _step = next);
-      },
+      tips: tips,
       child: Scaffold(
       appBar: AppBar(
         leading: IconButton(
@@ -261,8 +264,19 @@ class _FindPageState extends State<FindPage> {
           style: TextStyle(color: Brand.sub, height: 1.5)),
       const SizedBox(height: 12),
       TextField(
+        key: _fieldKey,
         controller: _link,
-        decoration: const InputDecoration(hintText: 'https://youtube.com/shorts/...'),
+        decoration: InputDecoration(
+          hintText: 'https://youtube.com/shorts/...',
+          suffixIcon: IconButton(
+            tooltip: '붙여넣기',
+            icon: const Icon(Icons.content_paste_rounded),
+            onPressed: () async {
+              final t = (await Clipboard.getData(Clipboard.kTextPlain))?.text;
+              if (t != null && t.trim().isNotEmpty) _link.text = t.trim();
+            },
+          ),
+        ),
         onSubmitted: (_) => _analyze(),
       ),
       const SizedBox(height: 12),
@@ -278,8 +292,7 @@ class _FindPageState extends State<FindPage> {
             style: OutlinedButton.styleFrom(alignment: Alignment.centerLeft, padding: const EdgeInsets.all(14)),
             onPressed: () {
               _link.text = s.url;
-              setState(() => _step = 'press');
-              Track.log('guide', screen: 'find', mapId: widget.mapId, value: 'press');
+              _go('press');
             },
             child: Row(
               children: [

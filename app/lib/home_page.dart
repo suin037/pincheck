@@ -8,6 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'api.dart';
 import 'checkin_page.dart';
+import 'coach.dart';
 import 'create_page.dart';
 import 'detail_page.dart';
 import 'find_page.dart';
@@ -52,6 +53,11 @@ class _HomePageState extends State<HomePage> {
   double _sheet = _sheetStart;
 
   static const _sheetStart = 0.34;
+  // 아직 담은 곳이 없으면 예시 버튼이 바로 보이게 패널을 더 올려 둠
+  double get _start => _pins.isEmpty ? 0.52 : _sheetStart;
+  // 예시 링크를 복사한 뒤 + 버튼을 누르기 전까지 말풍선으로 안내
+  String? _guideUrl;
+  final _fabKey = GlobalKey();
 
   @override
   void initState() {
@@ -125,7 +131,11 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> _loadPins() async {
     final data = await _api.listPins(_trip!.id);
-    if (mounted) setState(() => _pins = [for (final p in data) Pin.fromJson(Map<String, dynamic>.from(p))]);
+    if (!mounted) return;
+    setState(() => _pins = [for (final p in data) Pin.fromJson(Map<String, dynamic>.from(p))]);
+    if (_sheetCtl.isAttached && _sheetCtl.size <= 0.6) {
+      _sheetCtl.animateTo(_start, duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
+    }
   }
 
   // 지도를 열면: 친구가 새로 담은 곳이 있으면 말풍선, 출발 하루 전이면 핀체크인 팝업
@@ -312,8 +322,10 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> _openFind([String? url]) async {
     if (_trip == null) return;
+    final guide = url == null && _guideUrl != null;
     Track.log('find_open', screen: 'home', mapId: _trip!.id,
-        value: url == null ? 'plus_button' : (isSample(url) ? 'sample' : 'share'));
+        value: url == null ? (guide ? 'plus_sample' : 'plus_button') : 'share');
+    if (guide) setState(() => _guideUrl = null);
     if (_nickname == null) await _askNickname();
     if (!mounted) return;
     final saved = await Navigator.push<(int, String, bool)>(
@@ -326,7 +338,7 @@ class _HomePageState extends State<HomePage> {
           url: url,
           by: _nickname,
           byId: _memberId,
-          guide: url != null && isSample(url),
+          guide: guide,
         ),
       ),
     );
@@ -503,7 +515,11 @@ class _HomePageState extends State<HomePage> {
         },
         ),
       ),
-      body: Stack(
+      body: Coach(
+        tips: [
+          if (_guideUrl != null && _sheet <= 0.6) (_fabKey, '예시 링크를 복사했어요\n+ 를 눌러 붙여넣어 보세요'),
+        ],
+        child: Stack(
         children: [
           Positioned.fill(
             child: PinMap(
@@ -512,7 +528,7 @@ class _HomePageState extends State<HomePage> {
               onPinTap: (p) => _openDetail(p, 'map_pin'),
               onMapTap: () => setState(() => _bubble = null),
               topPadding: top + 80,
-              bottomPadding: h * _sheetStart,
+              bottomPadding: h * _start,
             ),
           ),
           Positioned(
@@ -526,7 +542,7 @@ class _HomePageState extends State<HomePage> {
               ),
             ),
           ),
-          if (_bubble != null && _sheet <= _sheetStart + 0.02) _bubbleView(h, top),
+          if (_bubble != null && _sheet <= _start + 0.02) _bubbleView(h, top),
           Positioned(
             right: 18,
             bottom: h * _sheet + 16,
@@ -535,6 +551,7 @@ class _HomePageState extends State<HomePage> {
               duration: const Duration(milliseconds: 150),
               child: PointerInterceptor(
                 child: FloatingActionButton(
+                key: _fabKey,
                 tooltip: '링크로 담기',
                 backgroundColor: Brand.button,
                 foregroundColor: Colors.white,
@@ -552,15 +569,16 @@ class _HomePageState extends State<HomePage> {
             },
             child: DraggableScrollableSheet(
               controller: _sheetCtl,
-              initialChildSize: _sheetStart,
+              initialChildSize: _start,
               minChildSize: 0.16,
               maxChildSize: 0.92,
               snap: true,
-              snapSizes: const [_sheetStart],
+              snapSizes: [_start],
               builder: (_, scroll) => PointerInterceptor(child: _sheetView(scroll)),
             ),
           ),
         ],
+      ),
       ),
     );
   }
@@ -623,7 +641,7 @@ class _HomePageState extends State<HomePage> {
   Widget _bubbleView(double h, double top) {
     final p = _bubble!;
     final mapTop = top + 80;
-    final pinY = mapTop + (h * (1 - _sheetStart) - mapTop) / 2;
+    final pinY = mapTop + (h * (1 - _start) - mapTop) / 2;
     return Positioned(
       left: 20,
       right: 20,
@@ -700,8 +718,8 @@ class _HomePageState extends State<HomePage> {
   // 웹에서는 마우스로 끌기 어려워서 손잡이를 눌러도 펼치고 접히게 함
   void _toggleSheet() {
     if (!_sheetCtl.isAttached) return;
-    final open = _sheetCtl.size > _sheetStart + 0.05;
-    _sheetCtl.animateTo(open ? _sheetStart : 0.92,
+    final open = _sheetCtl.size > _start + 0.05;
+    _sheetCtl.animateTo(open ? _start : 0.92,
         duration: const Duration(milliseconds: 250), curve: Curves.easeOutCubic);
   }
 
@@ -787,7 +805,13 @@ class _HomePageState extends State<HomePage> {
                 padding: const EdgeInsets.only(bottom: 8),
                 child: OutlinedButton.icon(
                   style: OutlinedButton.styleFrom(minimumSize: const Size(double.infinity, 52)),
-                  onPressed: () => _openFind(s.url),
+                  onPressed: () async {
+                    // 링크만 건네고, 붙여넣기부터는 사용자가 직접 해 봄
+                    await Clipboard.setData(ClipboardData(text: s.url));
+                    Track.log('sample_copy', screen: 'home', mapId: _trip?.id, value: s.label);
+                    setState(() => _guideUrl = s.url);
+                    _toast('예시 영상 링크를 복사했어요');
+                  },
                   icon: const Icon(Icons.play_circle_outline_rounded),
                   label: Text('예시로 해 보기 · ${s.label}'),
                 ),
