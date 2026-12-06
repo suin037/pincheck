@@ -259,3 +259,30 @@ def test_maps_link_is_not_used_as_address_and_is_followed(monkeypatch):
                         lambda q, near=None: calls.append((q, near)) or {"place_id": "a1", "business_status": "OPERATIONAL"})
     place, err = pipeline._find(c)
     assert place["place_id"] == "a1" and calls[0] == ("akim'p", (35.71, 139.81))
+
+
+def test_map_keeps_trip_dates():
+    c = TestClient(main.app)
+    m = c.post("/maps", json={"name": "일본 여행", "city": "도쿄", "depart_on": "2026-12-18"}).json()
+    assert m["depart_on"] == "2026-12-18" and m["return_on"] is None
+    c.patch(f"/maps/{m['id']}", json={"return_on": "2026-12-21"})
+    got = c.get(f"/maps/{m['id']}").json()
+    assert (got["city"], got["depart_on"], got["return_on"]) == ("도쿄", "2026-12-18", "2026-12-21")
+
+
+def test_pin_keeps_todo_and_saver_ids(monkeypatch):
+    llm = '{"places": [{"name": "라멘 FeeL", "area": "도쿄 신주쿠", "city": "도쿄", "town": "신주쿠", ' \
+          '"category": "food", "reasons": ["유자 향이 확 올라오는 시오라멘"], "todo": "유자 시오라멘 먹기", "time_sec": 12}]}'
+    monkeypatch.setattr(sources, "fetch_video_text", lambda url: FAKE_VIDEO)
+    monkeypatch.setattr(extract, "extract_places", lambda text, youtube_id=None: extract.parse_places_json(llm))
+    monkeypatch.setattr(extract, "find_missed", lambda text, found, youtube_id=None: [])
+    monkeypatch.setattr(places, "search_place", lambda q, near=None: None)
+
+    c = TestClient(main.app)
+    m = c.post("/maps", json={"name": "도쿄"}).json()
+    job = c.post(f"/maps/{m['id']}/analyze", json={"url": FAKE_VIDEO.url}).json()
+    c.post(f"/maps/{m['id']}/pins", json={"job_id": job["id"], "cids": [0], "by": "지원", "by_id": "f00d"})
+    pin = c.get(f"/maps/{m['id']}/pins").json()[0]
+    assert pin["todo"] == "유자 시오라멘 먹기"
+    assert (pin["city"], pin["town"]) == ("도쿄", "신주쿠")
+    assert pin["saved_by"] == "지원" and pin["saved_by_ids"] == ["f00d"]

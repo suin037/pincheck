@@ -49,6 +49,7 @@ for c in cands:
     ts = f"{t // 60}:{t % 60:02d}" if isinstance(t, int) else "--:--"
     guess = " (추정)" if c["place_is_guess"] else ""
     print(f"{mark} {ts}  {c.get('name') or '(이름 확인 필요)'} | {c.get('area')} | {', '.join(c.get('reasons') or [])}")
+    print(f"      → 할 일: {c.get('todo')} | {c.get('city')} · {c.get('town')}")
     print(f"      → Places{guess}: {p.get('display_name')} / {p.get('business_status')}")
     if (c.get("evidence") or "").startswith("화면"):
         print(f"      → {c['evidence']}")

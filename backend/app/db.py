@@ -7,7 +7,8 @@ from . import config
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS maps (
-    id TEXT PRIMARY KEY, name TEXT, created_at TEXT
+    id TEXT PRIMARY KEY, name TEXT, created_at TEXT,
+    city TEXT, depart_on TEXT, return_on TEXT
 );
 CREATE TABLE IF NOT EXISTS jobs (
     id TEXT PRIMARY KEY, map_id TEXT, url TEXT, status TEXT,
@@ -17,7 +18,7 @@ CREATE TABLE IF NOT EXISTS pins (
     id TEXT PRIMARY KEY, map_id TEXT, name TEXT, area TEXT, category TEXT,
     reasons TEXT, period TEXT, source_url TEXT, time_sec INTEGER,
     place TEXT, check_status TEXT, check_detail TEXT, checked_at TEXT, created_at TEXT,
-    saved_by TEXT
+    saved_by TEXT, todo TEXT, city TEXT, town TEXT
 );
 CREATE TABLE IF NOT EXISTS members (
     map_id TEXT, member_id TEXT, name TEXT, PRIMARY KEY (map_id, member_id)
@@ -45,10 +46,12 @@ def conn() -> sqlite3.Connection:
 def init() -> None:
     with conn() as c:
         c.executescript(SCHEMA)
-        # 친구 초대 전에 만든 DB에는 저장한 사람 칸이 없어서 추가
-        cols = [r["name"] for r in c.execute("PRAGMA table_info(pins)")]
-        if "saved_by" not in cols:
-            c.execute("ALTER TABLE pins ADD COLUMN saved_by TEXT")
+        # 예전에 만든 DB에는 나중에 생긴 칸이 없어서 추가
+        for table, col in (("pins", "saved_by"), ("pins", "todo"), ("pins", "city"), ("pins", "town"),
+                           ("maps", "city"), ("maps", "depart_on"), ("maps", "return_on")):
+            cols = [r["name"] for r in c.execute(f"PRAGMA table_info({table})")]
+            if col not in cols:
+                c.execute(f"ALTER TABLE {table} ADD COLUMN {col} TEXT")
 
 
 def _row(r, json_cols=()):
@@ -64,11 +67,23 @@ def _dumps(v):
     return json.dumps(v, ensure_ascii=False) if v is not None else None
 
 
-def create_map(name: str) -> dict:
-    m = {"id": new_id(), "name": name, "created_at": now()}
+def create_map(name: str, city: str | None = None, depart_on: str | None = None,
+               return_on: str | None = None) -> dict:
+    m = {"id": new_id(), "name": name, "created_at": now(),
+         "city": city, "depart_on": depart_on, "return_on": return_on}
     with conn() as c:
-        c.execute("INSERT INTO maps VALUES (:id, :name, :created_at)", m)
+        c.execute("INSERT INTO maps (id, name, created_at, city, depart_on, return_on) "
+                  "VALUES (:id, :name, :created_at, :city, :depart_on, :return_on)", m)
     return m
+
+
+def update_map(map_id: str, fields: dict) -> dict | None:
+    keys = [k for k in ("name", "city", "depart_on", "return_on") if k in fields]
+    if keys:
+        with conn() as c:
+            c.execute(f"UPDATE maps SET {', '.join(f'{k}=?' for k in keys)} WHERE id=?",
+                      [fields[k] for k in keys] + [map_id])
+    return get_map(map_id)
 
 
 def get_map(map_id: str) -> dict | None:
@@ -115,8 +130,8 @@ def add_pin(map_id: str, cand: dict, source_url: str, saved_by: str | None = Non
         reasons = _merge(same.get("reasons") or [], cand.get("reasons") or [])
         names = _merge([n for n in (same.get("saved_by") or "").split(", ") if n], [saved_by] if saved_by else [])
         with conn() as c:
-            c.execute("UPDATE pins SET reasons=?, saved_by=? WHERE id=?",
-                      (_dumps(reasons), ", ".join(names) or None, same["id"]))
+            c.execute("UPDATE pins SET reasons=?, saved_by=?, todo=COALESCE(todo, ?) WHERE id=?",
+                      (_dumps(reasons), ", ".join(names) or None, cand.get("todo"), same["id"]))
         return get_pin(same["id"])
     p = {
         "id": new_id(),
@@ -131,11 +146,15 @@ def add_pin(map_id: str, cand: dict, source_url: str, saved_by: str | None = Non
         "place": _dumps(cand.get("place")),
         "created_at": now(),
         "saved_by": saved_by,
+        "todo": cand.get("todo"),
+        "city": cand.get("city"),
+        "town": cand.get("town"),
     }
     with conn() as c:
         c.execute("INSERT INTO pins (id, map_id, name, area, category, reasons, period, source_url, "
-                  "time_sec, place, created_at, saved_by) VALUES (:id, :map_id, :name, :area, :category, "
-                  ":reasons, :period, :source_url, :time_sec, :place, :created_at, :saved_by)", p)
+                  "time_sec, place, created_at, saved_by, todo, city, town) VALUES (:id, :map_id, :name, "
+                  ":area, :category, :reasons, :period, :source_url, :time_sec, :place, :created_at, "
+                  ":saved_by, :todo, :city, :town)", p)
     return get_pin(p["id"])
 
 
@@ -155,8 +174,10 @@ def list_pins(map_id: str) -> list[dict]:
     names = member_names(map_id)
     pins = _pins_raw(map_id)
     for p in pins:
-        if p.get("saved_by"):
-            p["saved_by"] = ", ".join(names.get(x, x) for x in p["saved_by"].split(", "))
+        ids = [x for x in (p.get("saved_by") or "").split(", ") if x]
+        p["saved_by_ids"] = ids
+        if ids:
+            p["saved_by"] = ", ".join(names.get(x, x) for x in ids)
     return pins
 
 
