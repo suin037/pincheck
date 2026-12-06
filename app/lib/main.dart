@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'home_page.dart';
 import 'map_config.dart';
+import 'theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -17,10 +18,7 @@ class PinCheckApp extends StatelessWidget {
     return MaterialApp(
       title: 'PinCheck',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF1F3A68)),
-        useMaterial3: true,
-      ),
+      theme: buildTheme(),
       home: const HomePage(),
     );
   }
