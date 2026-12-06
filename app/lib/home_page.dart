@@ -4,9 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:pointer_interceptor/pointer_interceptor.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'api.dart';
-import 'candidate_tile.dart';
 import 'checkin_page.dart';
 import 'create_page.dart';
 import 'detail_page.dart';
@@ -145,6 +145,12 @@ class _HomePageState extends State<HomePage> {
     setState(() => _bubble = news.first);
     await Future.delayed(const Duration(milliseconds: 600));
     await _map.currentState?.focus(news.first);
+  }
+
+  // 친구가 하루 안에 담은 곳은 NEW 표시
+  bool _isNew(Pin p) {
+    final t = p.createdAt;
+    return t != null && !p.savedByIds.contains(_memberId) && DateTime.now().difference(t).inHours < 24;
   }
 
   void _onShared(String url) {
@@ -673,7 +679,15 @@ class _HomePageState extends State<HomePage> {
               ),
             ),
           for (final p in shown)
-            Padding(padding: const EdgeInsets.only(bottom: 10), child: _PinCard(pin: p, onTap: () => _openDetail(p))),
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: _PinCard(
+                pin: p,
+                onTap: () => _openDetail(p),
+                checkInDate: trip.checkInDate,
+                isNew: _isNew(p),
+              ),
+            ),
         ],
       ),
     );
@@ -916,27 +930,61 @@ class _HomePageState extends State<HomePage> {
   }
 }
 
+// 친구가 "여기 가자"고 건네는 카드처럼: 누가 담았는지 → 가게와 할 일 → 영상 속 한마디 → 그 장면 보기
 class _PinCard extends StatelessWidget {
-  const _PinCard({required this.pin, required this.onTap});
+  const _PinCard({required this.pin, required this.onTap, this.checkInDate, this.isNew = false});
 
   final Pin pin;
   final VoidCallback onTap;
+  final DateTime? checkInDate;
+  final bool isNew;
 
   @override
   Widget build(BuildContext context) {
     final p = pin;
     final checked = p.verdict != Verdict.unchecked;
+    final where = [p.place, categoryLabel(p.category)].whereType<String>().join(' · ');
+    final quote = p.todo != null && p.reasons.isNotEmpty ? p.reasons.first : null;
+    final video = videoLink(p.sourceUrl, p.timeSec);
+    final t = canJumpInVideo(p.sourceUrl) ? p.timeSec : null;
+
     return Material(
       color: Colors.white,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: Brand.line)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: const BorderSide(color: Brand.line)),
+      clipBehavior: Clip.antiAlias,
       child: InkWell(
-        borderRadius: BorderRadius.circular(16),
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.all(14),
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              if (p.savedBy != null)
+                Row(
+                  children: [
+                    _Avatar(name: p.savedBy!, size: 24),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text.rich(
+                        TextSpan(children: [
+                          TextSpan(text: p.savedBy, style: const TextStyle(color: Brand.ink, fontWeight: FontWeight.w600)),
+                          TextSpan(text: '님이 담았어요 · ${ago(p.createdAt)}'),
+                        ]),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: Brand.sub, fontSize: 13),
+                      ),
+                    ),
+                    if (isNew)
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                        decoration: BoxDecoration(color: Brand.button, borderRadius: BorderRadius.circular(6)),
+                        child: const Text('NEW',
+                            style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700)),
+                      ),
+                  ],
+                ),
+              const SizedBox(height: 10),
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -944,30 +992,82 @@ class _PinCard extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        if (p.place != null)
-                          Text(p.place!,
+                        if (where.isNotEmpty)
+                          Text(where,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(color: Brand.sub, fontSize: 12)),
-                        Text(p.name, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+                        const SizedBox(height: 2),
+                        Text(p.name, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w700)),
+                        if (p.headline.isNotEmpty) ...[
+                          const SizedBox(height: 8),
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Padding(
+                                padding: const EdgeInsets.only(top: 2),
+                                child: Icon(_todoIcon(p.category), size: 18, color: Brand.main),
+                              ),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(p.headline,
+                                    style: const TextStyle(color: Brand.main, fontSize: 15, fontWeight: FontWeight.w700)),
+                              ),
+                            ],
+                          ),
+                        ],
                       ],
                     ),
                   ),
-                  if (checked) SmallStamp(verdict: p.verdict, height: 36),
+                  // 핀체크인 전에는 CHECK-IN 도장이 옅게 기다리고, 핀체크인하면 결과 도장이 찍힘
+                  Transform.translate(
+                    offset: const Offset(8, -6),
+                    child: checked
+                        ? BigStamp(verdict: p.verdict, date: p.checkedAt, width: 96)
+                        : Opacity(opacity: 0.35, child: BigStamp(date: checkInDate, width: 96)),
+                  ),
                 ],
               ),
-              if (p.headline.isNotEmpty) ...[
-                const SizedBox(height: 8),
-                TodoChip(text: p.headline),
+              if (quote != null) ...[
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.only(left: 12),
+                  decoration: const BoxDecoration(border: Border(left: BorderSide(color: Brand.main, width: 3))),
+                  child: Text('“$quote”',
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: Color(0xFF3A4058), fontSize: 14, height: 1.55)),
+                ),
+              ],
+              if (video != null) ...[
+                const SizedBox(height: 12),
+                Material(
+                  color: Brand.soft,
+                  borderRadius: BorderRadius.circular(10),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(10),
+                    onTap: () => launchUrl(Uri.parse(video), mode: LaunchMode.externalApplication),
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(6, 6, 12, 6),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.play_circle_fill_rounded, color: Brand.main, size: 22),
+                          const SizedBox(width: 6),
+                          Text(t != null && t > 2 ? '${formatTime(t)} 장면 보기' : '원본 영상 보기',
+                              style: const TextStyle(color: Brand.main, fontSize: 13, fontWeight: FontWeight.w600)),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
               ],
               if (checked && p.checkNote != null) ...[
-                const SizedBox(height: 8),
+                const SizedBox(height: 10),
                 Text(p.checkNote!,
-                    style: TextStyle(color: verdictColors[p.verdict], fontSize: 13, fontWeight: FontWeight.w500)),
-              ],
-              if (p.savedBy != null) ...[
-                const SizedBox(height: 8),
-                Text('${p.savedBy} 담음 · ${ago(p.createdAt)}', style: const TextStyle(color: Brand.sub, fontSize: 12)),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: verdictColors[p.verdict], fontSize: 13, fontWeight: FontWeight.w600)),
               ],
             ],
           ),
@@ -975,6 +1075,17 @@ class _PinCard extends StatelessWidget {
       ),
     );
   }
+}
+
+IconData _todoIcon(String? category) {
+  return switch (category) {
+    'food' || 'bar' => Icons.restaurant_rounded,
+    'cafe' => Icons.local_cafe_rounded,
+    'shop' => Icons.shopping_bag_rounded,
+    'exhibition' || 'popup' => Icons.museum_rounded,
+    'sight' => Icons.photo_camera_rounded,
+    _ => Icons.flag_rounded,
+  };
 }
 
 class _Avatar extends StatelessWidget {

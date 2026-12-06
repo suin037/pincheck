@@ -19,7 +19,7 @@ class DetailPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = pin;
     final video = videoLink(p.sourceUrl, p.timeSec);
-    final jump = canJumpInVideo(p.sourceUrl) && p.timeSec != null;
+    final jump = canJumpInVideo(p.sourceUrl) && (p.timeSec ?? 0) > 2;
     final checkIn = trip?.checkInDate;
 
     return Scaffold(

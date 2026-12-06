@@ -251,6 +251,20 @@ String? videoLink(String? url, int? timeSec) {
 
 bool canJumpInVideo(String? url) => url != null && RegExp(r'youtu\.?be').hasMatch(url);
 
+const _categories = {
+  'food': '음식점',
+  'cafe': '카페·디저트',
+  'bar': '술집',
+  'exhibition': '전시',
+  'popup': '팝업',
+  'shop': '쇼핑',
+  'sight': '볼거리',
+  'lodging': '숙소',
+  'transport': '교통',
+};
+
+String? categoryLabel(String? code) => _categories[code];
+
 String? _shortAddress(Map<String, dynamic>? place) {
   return place?['short_address'] as String? ?? place?['address'] as String?;
 }
