@@ -20,10 +20,10 @@ def check_pin(pin: dict) -> tuple[str, dict]:
         else:
             current = places.search_place(places.build_query(pin))
     except Exception as e:
-        return "확인 불가", {"reason": f"Places 조회 실패: {str(e)[:150]}"}
+        return "확인 불가", {"reason": "지도 정보를 불러오지 못했어요.", "error": str(e)[:150]}
 
     if not current:
-        return "확인 불가", {"reason": "가게 정보를 찾지 못했다"}
+        return "확인 불가", {"reason": "지도에서 가게 정보를 찾지 못했어요."}
 
     status = STATUS_MAP.get(current.get("business_status") or "", "확인 불가")
     detail = {
@@ -36,7 +36,7 @@ def check_pin(pin: dict) -> tuple[str, dict]:
         and saved["opening_hours"] != current["opening_hours"]
     if status == "유효" and hours_changed:
         status = "변경"
-        detail["reason"] = "저장할 때와 영업시간이 달라졌다"
+        detail["reason"] = "저장할 때와 영업시간이 달라졌어요."
     if status == "유효":
         status = _check_reason(pin, current, detail)
     return status, detail
@@ -46,16 +46,23 @@ def _check_reason(pin: dict, current: dict, detail: dict) -> str:
     try:
         v = verify.verify_reason(pin, current.get("website"))
     except Exception as e:
-        v = {"verdict": "모름", "summary": f"이유 확인 실패: {str(e)[:100]}"}
+        v = {"verdict": "모름", "summary": "홈페이지를 확인하지 못했어요.", "error": str(e)[:100]}
     if not v:
         return "유효"
     detail["reason_check"] = v
-    if v.get("verdict") in VERDICT_MAP:
-        detail["reason"] = v.get("summary")
+    verdict = v.get("verdict")
+    if verdict in VERDICT_MAP:
         if v.get("source"):
             detail["source"] = v["source"]
-        return VERDICT_MAP[v["verdict"]]
-    detail["reason"] = "영업 중이에요. 가고 싶은 이유는 공식 정보에서 찾지 못했어요"
+        todo = (pin.get("todo") or "").strip()
+        if verdict == "가능":
+            # 할 일까지 확인된 곳만 "무엇도 할 수 있다"고 알려 줌. 근거 문장은 reason_check에 남김
+            detail["reason"] = f"지금 영업 중이고, '{todo}'도 할 수 있어요." if todo else v.get("summary")
+        else:
+            detail["reason"] = v.get("summary")
+        return VERDICT_MAP[verdict]
+    # 이유까지는 확인 못 한 곳은 영업 중이라는 것만 알려 줌
+    detail["reason"] = "지금 영업 중이에요."
     return "유효"
 
 

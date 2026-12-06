@@ -22,13 +22,19 @@ PROMPT = """너는 여행자가 저장해 둔 장소의 "가고 싶은 이유"�
 {source_rule}
 
 JSON 하나로만 답하라.
-{{"verdict": "가능 | 끝남 | 바뀜 | 모름", "quote": "근거가 된 원문 그대로. 없으면 null", "summary": "한국어로만 쓴 한 문장. 무엇을 보고 그렇게 판단했는지. 일본어 글자를 쓰지 마라"}}
+{{"verdict": "가능 | 끝남 | 바뀜 | 모름", "quote": "근거가 된 원문 그대로. 없으면 null", "summary": "여행자에게 말하듯 한국어 해요체 한 문장"}}
 
 규칙:
 - 할 일과 이유에 나온 메뉴, 전시, 행사, 상품이 지금도 있다고 나오면 가능.
 - 기간이 지났거나 판매, 운영이 끝났다고 나오면 끝남.
 - 가격, 운영 시간, 장소, 내용이 바뀌었다고 나오면 바뀜.
 - 이유와 관련된 내용을 찾지 못하면 모름. 추측하지 마라.
+
+summary 쓰는 법:
+- 40자 안팎의 한 문장, "~요."로 끝나는 해요체로 쓴다.
+- 어디서 무엇을 봤는지만 쓴다. "판단했다", "판단했습니다", "것으로 보인다" 같은 말은 쓰지 않는다.
+- 오늘 날짜나 요일은 쓰지 않는다. 일본어 글자도 쓰지 않는다.
+- 예: "홈페이지에 튀김덮밥 메뉴가 그대로 있어요." "공식 SNS에 가을 한정 메뉴가 11월에 끝났다고 나와요."
 """
 
 PAGE_RULE = "아래는 이 가게 홈페이지의 글이다. 이 글만 보고 판단하라.\n=== 홈페이지 ===\n{text}"
@@ -49,7 +55,8 @@ def _ask(pin: dict, source_rule: str, search: bool) -> dict:
     from google.genai import types
 
     prompt = PROMPT.format(
-        today=date.today().isoformat(),
+        # 휴무일 판단이 틀리지 않게 요일까지 넣음
+        today=f"{date.today().isoformat()} ({'월화수목금토일'[date.today().weekday()]}요일)",
         name=pin.get("name"),
         area=pin.get("area") or "",
         saved=(pin.get("created_at") or "")[:10],
