@@ -66,6 +66,7 @@ class _HomePageState extends State<HomePage> {
   final _handleKey = GlobalKey();
   final _firstCardKey = GlobalKey();
   final _mapAnchorKey = GlobalKey();
+  final _mapAreaKey = GlobalKey();
 
   void _tourTo(String? step) {
     if (step == _tour) return;
@@ -554,6 +555,16 @@ class _HomePageState extends State<HomePage> {
         ),
       ),
       body: Coach(
+        // 예시 안내와 둘러보기 중에는 안내하는 곳만 누를 수 있게
+        block: _guideUrl != null || _tour != null,
+        holes: _tour == 'pin' && _sheet <= 0.6 ? [_mapAreaKey] : null,
+        onSkip: () {
+          Track.log('tour', screen: 'home', mapId: _trip?.id, value: 'skip_${_tour ?? 'plus'}');
+          setState(() {
+            _guideUrl = null;
+            _tour = null;
+          });
+        },
         tips: [
           if (_guideUrl != null && _sheet <= 0.6) (_fabKey, '예시 링크를 복사했어요.\n+ 를 눌러 붙여넣어 보세요.'),
           if (_tour == 'sheet' && _sheet <= 0.6) (_handleKey, '위로 올리면 담은 곳을 모아 볼 수 있어요.'),
@@ -585,6 +596,14 @@ class _HomePageState extends State<HomePage> {
             ),
           ),
           if (_bubble != null && _sheet <= _sheetNow + 0.02) _bubbleView(h, top),
+          // 핀 안내 때 누를 수 있게 열어 둘 지도 영역
+          Positioned(
+            left: 0,
+            right: 0,
+            top: top + 90,
+            height: max(0.0, h * (1 - _sheetNow) - top - 90),
+            child: IgnorePointer(child: SizedBox(key: _mapAreaKey)),
+          ),
           // 핀 안내 말풍선을 붙일 지도 가운데 점
           Positioned(
             left: MediaQuery.of(context).size.width / 2 - 1,
@@ -915,8 +934,18 @@ class _HomePageState extends State<HomePage> {
               child: Text('${last.month}월 ${last.day}일 핀체크인을 마쳤어요.',
                   style: const TextStyle(fontWeight: FontWeight.w700)),
             ),
+            // 핀체크인은 몇 번이고 다시 할 수 있음
             if (fresh > 0)
-              TextButton(onPressed: _checkIn, child: Text('새로 담은 $fresh곳 확인')),
+              TextButton(onPressed: _checkIn, child: Text('새로 담은 $fresh곳 확인'))
+            else
+              TextButton.icon(
+                onPressed: () {
+                  Track.log('checkin_again', screen: 'home', mapId: _trip?.id);
+                  _checkIn();
+                },
+                icon: const Icon(Icons.refresh_rounded, size: 18),
+                label: const Text('다시 핀체크인'),
+              ),
           ],
         ),
         const SizedBox(height: 6),
@@ -1260,7 +1289,8 @@ class _PinCard extends StatelessWidget {
               ],
               if (checked && cardNote(p.checkStatus) != null) ...[
                 const SizedBox(height: 10),
-                Text(cardNote(p.checkStatus)!,
+                // 할 일까지 확인된 곳은 "지금 영업 중이고, ~도 할 수 있어요."를 그대로 보여 줌
+                Text((p.checkNote ?? '').startsWith('지금 영업 중이고') ? p.checkNote! : cardNote(p.checkStatus)!,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(color: verdictColors[p.verdict], fontSize: 13, fontWeight: FontWeight.w600)),
