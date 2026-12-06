@@ -72,7 +72,7 @@ class TripMap {
       if (d != null) returnOn == null ? '${monthDay(d)} 출발' : '${monthDay(d)} – ${monthDay(returnOn!)}',
       if (city != null && city!.isNotEmpty) city!,
     ];
-    return parts.isEmpty ? '출발일을 정해 주세요' : parts.join(' · ');
+    return parts.isEmpty ? '출발일을 정해 주세요.' : parts.join(' · ');
   }
 
   // 출발까지 남은 날. 출발일이 없으면 null
@@ -112,9 +112,9 @@ Verdict verdictOf(String? status) {
 
 String verdictLabel(Verdict v) {
   return switch (v) {
-    Verdict.ok => '갈 수 있어요',
+    Verdict.ok => '갈 수 있어요.',
     Verdict.issue => '확인 필요',
-    Verdict.unknown => '아직 몰라요',
+    Verdict.unknown => '아직 몰라요.',
     Verdict.unchecked => '핀체크인 전',
   };
 }
@@ -235,6 +235,9 @@ String ago(DateTime? t, [DateTime? now]) {
   return '${t.month}.${t.day}';
 }
 
+// 담은 날짜: "12월 7일"
+String savedDay(DateTime? t) => t == null ? '' : '${t.month}월 ${t.day}일';
+
 String? joinRegion(String? city, String? town) {
   final parts = [city, town].where((x) => x != null && x.trim().isNotEmpty).toList();
   return parts.isEmpty ? null : parts.join(' · ');
@@ -271,10 +274,10 @@ String? _shortAddress(Map<String, dynamic>? place) {
 
 String? statusNote(String? status) {
   return switch (status) {
-    '유효' => '지금 영업 중이에요',
-    '종료' => '폐업해서 갈 수 없어요',
-    '변경' => '임시 휴업 중이에요',
-    '확인 불가' => '정보를 찾지 못했어요. 직접 확인해 주세요',
+    '유효' => '지금 영업 중이에요.',
+    '종료' => '폐업해서 갈 수 없어요.',
+    '변경' => '임시 휴업 중이에요.',
+    '확인 불가' => '정보를 찾지 못했어요. 직접 확인해 주세요.',
     _ => null,
   };
 }

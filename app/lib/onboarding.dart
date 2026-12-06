@@ -19,31 +19,31 @@ const _steps = [
     image: 'assets/onboarding/ob1.png',
     spot: Rect.fromLTWH(0.05, 0.62, 0.9, 0.12),
     tip: '공유 → 링크 복사',
-    title: '유튜브·인스타에서\n여행 영상 링크를 복사해요',
+    title: '유튜브·인스타에서\n여행 영상 링크를 복사해요.',
   ),
   (
     image: 'assets/onboarding/ob2.png',
     spot: Rect.fromLTWH(0.05, 0.25, 0.9, 0.1),
     tip: '여기에 붙여넣고 가게 찾기',
-    title: 'PinCheck에 붙여넣으면\n영상 속 가게를 찾아 줘요',
+    title: 'PinCheck에 붙여넣으면\n영상 속 가게를 찾아 줘요.',
   ),
   (
     image: 'assets/onboarding/ob3.png',
     spot: Rect.fromLTWH(0.05, 0.2, 0.9, 0.22),
     tip: '가게 + 하고 싶었던 것 + 그 장면',
-    title: '왜 가고 싶었는지까지\n같이 담겨요',
+    title: '왜 가고 싶었는지까지\n같이 담겨요.',
   ),
   (
     image: 'assets/onboarding/ob4.png',
     spot: Rect.fromLTWH(0.05, 0.5, 0.9, 0.3),
     tip: '친구가 담은 곳도 여기에',
-    title: '친구와 같은 지도에\n같이 쌓아요',
+    title: '친구와 같은 지도에\n같이 쌓아요.',
   ),
   (
     image: 'assets/onboarding/ob5.png',
     spot: Rect.fromLTWH(0.05, 0.3, 0.9, 0.25),
     tip: '문 닫은 곳은 빨간 도장',
-    title: '출발 전 핀체크인으로\n아직 그대로인지 확인해요',
+    title: '출발 전 핀체크인으로\n아직 그대로인지 확인해요.',
   ),
 ];
 

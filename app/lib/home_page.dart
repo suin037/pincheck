@@ -54,10 +54,24 @@ class _HomePageState extends State<HomePage> {
 
   static const _sheetStart = 0.34;
   // 아직 담은 곳이 없으면 예시 버튼이 바로 보이게 패널을 더 올려 둠
-  double get _start => _pins.isEmpty ? 0.52 : _sheetStart;
+  double get _sheetNow => _pins.isEmpty ? 0.52 : _sheetStart;
   // 예시 링크를 복사한 뒤 + 버튼을 누르기 전까지 말풍선으로 안내
   String? _guideUrl;
   final _fabKey = GlobalKey();
+  // 처음 담은 뒤 둘러보기: 목록 올려 보기 → 카드 눌러 보기 → 지도 핀 눌러 보기 → 계속 쓰기 안내
+  String? _tour;
+  String _tourFrom = 'after_own';
+  bool _sawCard = false;
+  bool _sawPin = false;
+  final _handleKey = GlobalKey();
+  final _firstCardKey = GlobalKey();
+  final _mapAnchorKey = GlobalKey();
+
+  void _tourTo(String? step) {
+    if (step == _tour) return;
+    setState(() => _tour = step);
+    if (step != null) Track.log('tour', screen: 'home', mapId: _trip?.id, value: step);
+  }
 
   @override
   void initState() {
@@ -87,7 +101,7 @@ class _HomePageState extends State<HomePage> {
       final invited = invitedMapId();
       if (invited != null && await _api.getMap(invited) != null) {
         await Trips.open(invited);
-        _toast('친구 여행 지도에 들어왔어요. 같이 담아 보세요');
+        _toast('친구 여행 지도에 들어왔어요. 같이 담아 보세요.');
       }
       final id = await Trips.current();
       if (id != null) await _openTrip(id);
@@ -133,9 +147,11 @@ class _HomePageState extends State<HomePage> {
     final data = await _api.listPins(_trip!.id);
     if (!mounted) return;
     setState(() => _pins = [for (final p in data) Pin.fromJson(Map<String, dynamic>.from(p))]);
-    if (_sheetCtl.isAttached && _sheetCtl.size <= 0.6) {
-      _sheetCtl.animateTo(_start, duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
-    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_sheetCtl.isAttached && _sheetCtl.size <= 0.6) {
+        _sheetCtl.animateTo(_sheetNow, duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
+      }
+    });
   }
 
   // 지도를 열면: 친구가 새로 담은 곳이 있으면 말풍선, 출발 하루 전이면 핀체크인 팝업
@@ -178,7 +194,7 @@ class _HomePageState extends State<HomePage> {
   void _onShared(String url) {
     if (_trip == null) {
       _pendingUrl = url;
-      _toast('먼저 여행 지도를 만들어 주세요. 만들면 바로 담아 드릴게요');
+      _toast('먼저 여행 지도를 만들어 주세요. 만들면 바로 담아 드릴게요.');
       return;
     }
     _openFind(url);
@@ -215,7 +231,7 @@ class _HomePageState extends State<HomePage> {
         await _api.setMember(_trip!.id, _memberId!, name);
         await _loadPins();
       } catch (_) {
-        _toast('이름을 지도에 반영하지 못했어요');
+        _toast('이름을 지도에 반영하지 못했어요.');
       }
     }
   }
@@ -224,7 +240,7 @@ class _HomePageState extends State<HomePage> {
     if (_trip == null) return;
     await Clipboard.setData(ClipboardData(text: inviteLink(_trip!.id)));
     Track.log('invite_copy', screen: 'home', mapId: _trip!.id);
-    _toast('초대 링크를 복사했어요. 같이 갈 친구에게 보내 주세요');
+    _toast('초대 링크를 복사했어요. 같이 갈 친구에게 보내 주세요.');
   }
 
   Future<void> _joinMap() async {
@@ -232,12 +248,12 @@ class _HomePageState extends State<HomePage> {
     if (text == null || text.isEmpty) return;
     final id = parseMapCode(text);
     if (id == null || await _api.getMap(id) == null) {
-      _toast('지도를 찾지 못했어요. 링크를 다시 확인해 주세요');
+      _toast('지도를 찾지 못했어요. 링크를 다시 확인해 주세요.');
       return;
     }
     await _openTrip(id);
     Track.log('join_map', screen: 'drawer', mapId: id);
-    _toast('친구 여행 지도에 들어왔어요');
+    _toast('친구 여행 지도에 들어왔어요.');
   }
 
   Future<void> _newTrip() async {
@@ -301,7 +317,7 @@ class _HomePageState extends State<HomePage> {
       context: context,
       builder: (_) => AlertDialog(
         title: const Text('처음부터 다시 할까요?'),
-        content: const Text('이 기기에 저장된 여행 지도 목록, 이름, 온보딩 기록을 모두 지우고 처음 화면으로 돌아가요.'),
+        content: const Text('이 기기에 저장된 여행 지도 목록, 이름, 기록을 모두 지우고 처음 화면으로 돌아가요.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('취소')),
           TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('초기화')),
@@ -352,19 +368,41 @@ class _HomePageState extends State<HomePage> {
       await _loadPins();
     }
     final name = _trip?.name ?? '여행 지도';
-    _toast('$name에 $n곳을 담았어요');
-    // 처음 담기를 마치면 한 번만 "계속 쓰고 싶다면" 안내
+    _toast('$name에 $n곳을 담았어요.');
+    // 처음 담았으면 바로 묻지 않고, 목록과 지도를 먼저 둘러보게 함
     final prefs = await SharedPreferences.getInstance();
     if (!(prefs.getBool('keep_shown') ?? false) && mounted) {
-      await prefs.setBool('keep_shown', true);
-      if (mounted) await showKeepUsing(context, from: sample ? 'after_sample' : 'after_own');
+      _tourFrom = sample ? 'after_sample' : 'after_own';
+      _sawCard = false;
+      _sawPin = false;
+      _tourTo('sheet');
     }
   }
 
-  void _openDetail(Pin p, [String from = 'card']) {
+  Future<void> _openDetail(Pin p, [String from = 'card']) async {
     Track.log('detail_open', screen: 'home', mapId: _trip?.id, value: from);
     setState(() => _bubble = null);
-    Navigator.push(context, MaterialPageRoute(builder: (_) => DetailPage(pin: p, trip: _trip)));
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => DetailPage(pin: p, trip: _trip)));
+    if (_tour == null || !mounted) return;
+    if (from == 'card') {
+      _sawCard = true;
+    } else {
+      _sawPin = true;
+    }
+    if (_sawCard && _sawPin) {
+      _tourTo(null);
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool('keep_shown', true);
+      if (mounted) await showKeepUsing(context, from: _tourFrom);
+    } else if (!_sawPin) {
+      // 카드를 봤으면 목록을 내리고 지도 핀을 눌러 보게
+      if (_sheetCtl.isAttached) {
+        _sheetCtl.animateTo(_sheetStart, duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
+      }
+      _tourTo('pin');
+    } else {
+      _tourTo('sheet');
+    }
   }
 
   Future<void> _checkIn() async {
@@ -420,10 +458,10 @@ class _HomePageState extends State<HomePage> {
                     style: const TextStyle(color: Brand.sub, fontSize: 13),
                   ),
                   const SizedBox(height: 6),
-                  const Text('핀체크인할 시간이에요', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
+                  const Text('핀체크인할 시간이에요.', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
                   const SizedBox(height: 8),
                   Text(
-                    '저장한 ${_pins.length}곳이 아직 그대로인지\n떠나기 전에 한 번에 확인해 드려요',
+                    '저장한 ${_pins.length}곳이 아직 그대로인지\n떠나기 전에 한 번에 확인해 드려요.',
                     textAlign: TextAlign.center,
                     style: const TextStyle(color: Color(0xFF4A5068), height: 1.6),
                   ),
@@ -446,7 +484,7 @@ class _HomePageState extends State<HomePage> {
                     },
                     child: const Text('나중에 할게요', style: TextStyle(color: Brand.sub)),
                   ),
-                  const Text('가게마다 홈페이지와 지도를 보고 1분 안에 끝나요',
+                  const Text('가게마다 홈페이지와 지도를 보고 1분 안에 끝나요.',
                       style: TextStyle(color: Color(0xFF9AA0B4), fontSize: 12)),
                 ],
               ),
@@ -517,7 +555,11 @@ class _HomePageState extends State<HomePage> {
       ),
       body: Coach(
         tips: [
-          if (_guideUrl != null && _sheet <= 0.6) (_fabKey, '예시 링크를 복사했어요\n+ 를 눌러 붙여넣어 보세요'),
+          if (_guideUrl != null && _sheet <= 0.6) (_fabKey, '예시 링크를 복사했어요.\n+ 를 눌러 붙여넣어 보세요.'),
+          if (_tour == 'sheet' && _sheet <= 0.6) (_handleKey, '위로 올리면 담은 곳을 모아 볼 수 있어요.'),
+          if ((_tour == 'sheet' || _tour == 'card') && _sheet > 0.6 && _pins.isNotEmpty)
+            (_firstCardKey, '카드를 누르면 할 일과 영상 속 그 장면을 볼 수 있어요.'),
+          if (_tour == 'pin' && _sheet <= 0.6) (_mapAnchorKey, '지도의 핀도 눌러 보세요.\n누가 왜 담았는지 바로 보여요.'),
         ],
         child: Stack(
         children: [
@@ -528,7 +570,7 @@ class _HomePageState extends State<HomePage> {
               onPinTap: (p) => _openDetail(p, 'map_pin'),
               onMapTap: () => setState(() => _bubble = null),
               topPadding: top + 80,
-              bottomPadding: h * _start,
+              bottomPadding: h * _sheetNow,
             ),
           ),
           Positioned(
@@ -542,7 +584,13 @@ class _HomePageState extends State<HomePage> {
               ),
             ),
           ),
-          if (_bubble != null && _sheet <= _start + 0.02) _bubbleView(h, top),
+          if (_bubble != null && _sheet <= _sheetNow + 0.02) _bubbleView(h, top),
+          // 핀 안내 말풍선을 붙일 지도 가운데 점
+          Positioned(
+            left: MediaQuery.of(context).size.width / 2 - 1,
+            top: top + 80 + (h * (1 - _sheetNow) - top - 80) / 2,
+            child: SizedBox(key: _mapAnchorKey, width: 2, height: 2),
+          ),
           Positioned(
             right: 18,
             bottom: h * _sheet + 16,
@@ -569,11 +617,11 @@ class _HomePageState extends State<HomePage> {
             },
             child: DraggableScrollableSheet(
               controller: _sheetCtl,
-              initialChildSize: _start,
+              initialChildSize: _sheetStart,
               minChildSize: 0.16,
               maxChildSize: 0.92,
               snap: true,
-              snapSizes: [_start],
+              snapSizes: const [_sheetStart],
               builder: (_, scroll) => PointerInterceptor(child: _sheetView(scroll)),
             ),
           ),
@@ -641,7 +689,7 @@ class _HomePageState extends State<HomePage> {
   Widget _bubbleView(double h, double top) {
     final p = _bubble!;
     final mapTop = top + 80;
-    final pinY = mapTop + (h * (1 - _start) - mapTop) / 2;
+    final pinY = mapTop + (h * (1 - _sheetNow) - mapTop) / 2;
     return Positioned(
       left: 20,
       right: 20,
@@ -668,8 +716,8 @@ class _HomePageState extends State<HomePage> {
                       children: [
                         _Avatar(name: p.savedBy ?? '친구', size: 26),
                         const SizedBox(width: 8),
-                        Expanded(child: Text('${p.savedBy ?? '친구'}님이 담았어요')),
-                        Text(ago(p.createdAt), style: const TextStyle(color: Brand.sub, fontSize: 12)),
+                        Expanded(child: Text('${p.savedBy ?? '친구'}님이 담았어요.')),
+                        Text(savedDay(p.createdAt), style: const TextStyle(color: Brand.sub, fontSize: 12)),
                       ],
                     ),
                     const SizedBox(height: 10),
@@ -718,8 +766,8 @@ class _HomePageState extends State<HomePage> {
   // 웹에서는 마우스로 끌기 어려워서 손잡이를 눌러도 펼치고 접히게 함
   void _toggleSheet() {
     if (!_sheetCtl.isAttached) return;
-    final open = _sheetCtl.size > _start + 0.05;
-    _sheetCtl.animateTo(open ? _start : 0.92,
+    final open = _sheetCtl.size > _sheetNow + 0.05;
+    _sheetCtl.animateTo(open ? _sheetNow : 0.92,
         duration: const Duration(milliseconds: 250), curve: Curves.easeOutCubic);
   }
 
@@ -759,6 +807,7 @@ class _HomePageState extends State<HomePage> {
         ),
         children: [
           GestureDetector(
+            key: _handleKey,
             behavior: HitTestBehavior.opaque,
             onTap: _toggleSheet,
             child: Padding(
@@ -795,7 +844,7 @@ class _HomePageState extends State<HomePage> {
             const Padding(
               padding: EdgeInsets.fromLTRB(0, 20, 0, 14),
               child: Text(
-                '아직 담은 곳이 없어요\n여행 영상 링크를 + 버튼에 넣거나, 예시 영상으로 먼저 해 보세요',
+                '아직 담은 곳이 없어요.\n여행 영상 링크를 + 버튼에 넣거나, 예시 영상으로 먼저 해 보세요.',
                 textAlign: TextAlign.center,
                 style: TextStyle(color: Brand.sub, height: 1.6),
               ),
@@ -810,7 +859,7 @@ class _HomePageState extends State<HomePage> {
                     await Clipboard.setData(ClipboardData(text: s.url));
                     Track.log('sample_copy', screen: 'home', mapId: _trip?.id, value: s.label);
                     setState(() => _guideUrl = s.url);
-                    _toast('예시 영상 링크를 복사했어요');
+                    _toast('예시 영상 링크를 복사했어요.');
                   },
                   icon: const Icon(Icons.play_circle_outline_rounded),
                   label: Text('예시로 해 보기 · ${s.label}'),
@@ -819,6 +868,7 @@ class _HomePageState extends State<HomePage> {
           ],
           for (final p in shown)
             Padding(
+              key: p == shown.first ? _firstCardKey : null,
               padding: const EdgeInsets.only(bottom: 10),
               child: _PinCard(
                 pin: p,
@@ -841,8 +891,8 @@ class _HomePageState extends State<HomePage> {
           _infoCard(
             badge: '출발일',
             badgeValue: '?',
-            title: '출발일을 정해 주세요',
-            body: '출발 하루 전에 저장한 곳이 아직 그대로인지 한 번에 확인해 드려요',
+            title: '출발일을 정해 주세요.',
+            body: '출발 하루 전에 저장한 곳이 아직 그대로인지 한 번에 확인해 드려요.',
             action: TextButton(onPressed: _setDepart, child: const Text('정하기')),
           ),
           if (checked.isNotEmpty) ...[const SizedBox(height: 12), _checkedSummary(checked)],
@@ -862,7 +912,7 @@ class _HomePageState extends State<HomePage> {
         Row(
           children: [
             Expanded(
-              child: Text('${last.month}월 ${last.day}일 핀체크인을 마쳤어요',
+              child: Text('${last.month}월 ${last.day}일 핀체크인을 마쳤어요.',
                   style: const TextStyle(fontWeight: FontWeight.w700)),
             ),
             if (fresh > 0)
@@ -913,8 +963,8 @@ class _HomePageState extends State<HomePage> {
       badgeValue: left < 0 ? '여행 중' : 'D-$left',
       title: '${koreanDate(trip.departOn!)} 출발',
       body: left < 0
-          ? '즐거운 여행 되세요'
-          : '${checkIn.month}월 ${checkIn.day}일 핀체크인(${trip.checkInLabel}) · 저장한 곳이 아직 그대로인지 한 번에 확인하는 날',
+          ? '즐거운 여행 되세요.'
+          : '${checkIn.month}월 ${checkIn.day}일 핀체크인 · 저장한 곳이 아직 그대로인지 한 번에 확인하는 날',
       action: left < 0 ? null : TextButton(onPressed: _setCheckIn, child: const Text('날짜 바꾸기')),
     );
   }
@@ -1031,7 +1081,7 @@ class _HomePageState extends State<HomePage> {
                   const Text('저장한 곳,\n아직 그대로일까요?',
                       textAlign: TextAlign.center, style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700, height: 1.4)),
                   const SizedBox(height: 10),
-                  const Text('영상에서 본 곳을 지도에 담고\n떠나기 전에 지금도 가능한지 확인해요',
+                  const Text('영상에서 본 곳을 지도에 담고\n떠나기 전에 지금도 가능한지 확인해요.',
                       textAlign: TextAlign.center, style: TextStyle(color: Brand.sub, height: 1.6)),
                   const Spacer(),
                   SizedBox(
@@ -1111,7 +1161,7 @@ class _PinCard extends StatelessWidget {
                       child: Text.rich(
                         TextSpan(children: [
                           TextSpan(text: p.savedBy, style: const TextStyle(color: Brand.ink, fontWeight: FontWeight.w600)),
-                          TextSpan(text: '님이 담았어요 · ${ago(p.createdAt)}'),
+                          TextSpan(text: '님이 담았어요 · ${savedDay(p.createdAt)}'),
                         ]),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,

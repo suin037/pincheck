@@ -44,7 +44,7 @@ class DetailPage extends StatelessWidget {
                           Text(p.name, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
                           if (p.savedBy != null) ...[
                             const SizedBox(height: 4),
-                            Text('${p.savedBy}님이 ${ago(p.createdAt)}에 담았어요'.replaceAll('방금에', '방금'),
+                            Text(p.createdAt == null ? '${p.savedBy}님이 담았어요.' : '${p.savedBy}님이 ${savedDay(p.createdAt)}에 담았어요.',
                                 style: const TextStyle(color: Brand.sub, fontSize: 13)),
                           ],
                         ],
@@ -81,7 +81,7 @@ class DetailPage extends StatelessWidget {
                   _linkCard(
                     icon: Icons.play_circle_fill_rounded,
                     title: jump ? '원본 영상 ${formatTime(p.timeSec!)}부터 보기' : '원본 영상 보기',
-                    subtitle: '이 가게가 나온 장면으로 바로 가요',
+                    subtitle: '이 가게가 나온 장면으로 바로 가요.',
                     onTap: () {
                       Track.log('video_open', screen: 'detail', value: p.name);
                       _open(video);

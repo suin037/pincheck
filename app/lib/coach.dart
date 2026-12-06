@@ -91,9 +91,11 @@ class _CoachState extends State<Coach> with SingleTickerProviderStateMixin {
       padding: EdgeInsets.only(left: arrowX - 8),
       child: CustomPaint(size: const Size(16, 8), painter: _Arrow(up: below)),
     );
+    // 지도 가운데처럼 점 하나를 가리킬 때는 테두리 없이 말풍선만
+    final dot = r.width < 20 && r.height < 20;
     return [
       // 반짝이는 테두리
-      Positioned.fromRect(
+      if (!dot) Positioned.fromRect(
         rect: r.inflate(5),
         child: AnimatedBuilder(
           animation: _pulse,

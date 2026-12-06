@@ -52,12 +52,12 @@ class CandidateTile extends StatelessWidget {
                     if (c.isGuess)
                       const Padding(
                         padding: EdgeInsets.only(top: 6),
-                        child: Text('가게 이름 없이 메뉴와 지역으로 찾은 곳이라 다를 수 있어요', style: warn),
+                        child: Text('가게 이름 없이 메뉴와 지역으로 찾은 곳이라 다를 수 있어요.', style: warn),
                       ),
                     if (c.noPlace)
                       const Padding(
                         padding: EdgeInsets.only(top: 6),
-                        child: Text('지도에서 위치를 찾지 못했어요', style: warn),
+                        child: Text('지도에서 위치를 찾지 못했어요.', style: warn),
                       ),
                   ],
                 ),

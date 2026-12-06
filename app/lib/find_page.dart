@@ -45,7 +45,7 @@ class _FindPageState extends State<FindPage> {
   final Set<int> _chosen = {};
   final _started = Stopwatch();
   late String _target = widget.mapId;
-  // 안내 단계: paste(붙여넣기) → press(가게 찾기) → pick(고르고 담기) → null
+  // 안내 단계: paste(붙여넣기) → press(가게 찾기) → pick(카드 설명 + 담기) → save(담기만) → null
   String? _step;
   final _fieldKey = GlobalKey();
   final _findKey = GlobalKey();
@@ -160,12 +160,13 @@ class _FindPageState extends State<FindPage> {
   Widget build(BuildContext context) {
     final showInput = _candidates.isEmpty && !_busy;
     final List<CoachTip> tips = switch (_step) {
-      'paste' when showInput => [(_fieldKey, '복사한 예시 링크를 여기에 붙여넣어 보세요\n(Ctrl+V · 길게 눌러 붙여넣기 · 오른쪽 아이콘)')],
-      'press' when showInput => [(_findKey, '누르면 영상을 보고 가게와\n하고 싶었던 것을 찾아요')],
+      'paste' when showInput => [(_fieldKey, '복사한 예시 링크를 여기에 붙여넣어 보세요.\n(Ctrl+V · 길게 눌러 붙여넣기 · 오른쪽 아이콘)')],
+      'press' when showInput => [(_findKey, '누르면 영상을 보고 가게와\n하고 싶었던 것을 찾아요.')],
       'pick' => [
-          (_firstKey, '찾은 가게 · 하고 싶었던 것 · 영상 속 장면이에요\n담고 싶은 곳만 체크해요'),
-          (_saveKey, '누르면 체크한 곳이 내 여행 지도에 담겨요'),
+          (_firstKey, '찾은 가게 · 하고 싶었던 것 · 영상 속 장면이에요.\n담고 싶은 곳만 체크해요.'),
+          (_saveKey, '누르면 체크한 곳이 내 여행 지도에 담겨요.'),
         ],
+      'save' => [(_saveKey, '누르면 체크한 곳이 내 여행 지도에 담겨요.')],
       _ => const [],
     };
     return Coach(
@@ -187,7 +188,17 @@ class _FindPageState extends State<FindPage> {
             constraints: const BoxConstraints(maxWidth: 640),
             child: _busy && _candidates.isEmpty
                 ? _loading()
-                : ListView(
+                // 카드 설명은 화면을 누르거나 스크롤하면 닫고 담기 안내만 남김
+                : Listener(
+                    onPointerDown: (_) {
+                      if (_step == 'pick') _go('save');
+                    },
+                    child: NotificationListener<ScrollNotification>(
+                    onNotification: (n) {
+                      if (_step == 'pick' && n is ScrollUpdateNotification) _go('save');
+                      return false;
+                    },
+                    child: ListView(
                     padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
                     children: [
                       if (showInput) ..._input(),
@@ -198,6 +209,8 @@ class _FindPageState extends State<FindPage> {
                         ),
                       if (_candidates.isNotEmpty) ..._list(),
                     ],
+                  ),
+                  ),
                   ),
           ),
         ),
@@ -247,7 +260,7 @@ class _FindPageState extends State<FindPage> {
             const Icon(Icons.map_rounded, size: 18, color: Brand.main),
             const SizedBox(width: 6),
             Text(current.name, style: const TextStyle(color: Brand.main, fontWeight: FontWeight.w700)),
-            const Text('에 담아요', style: TextStyle(color: Brand.sub)),
+            const Text('에 담아요.', style: TextStyle(color: Brand.sub)),
             const Icon(Icons.expand_more_rounded, color: Brand.sub, size: 20),
           ],
         ),
@@ -257,17 +270,17 @@ class _FindPageState extends State<FindPage> {
 
   List<Widget> _input() {
     return [
-      const Text('유튜브 쇼츠나 인스타 릴스 링크를 붙여넣어 주세요',
-          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
-      const SizedBox(height: 4),
-      const Text('영상을 보고 가게와 가고 싶은 이유를 찾아 드려요. 유튜브·인스타 앱에서 공유 → 링크 복사 후 여기에 붙여넣어요.',
-          style: TextStyle(color: Brand.sub, height: 1.5)),
-      const SizedBox(height: 12),
+      const SizedBox(height: 8),
+      const Text('여행 영상 링크를\n붙여넣어 주세요.', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700, height: 1.35)),
+      const SizedBox(height: 8),
+      const Text('영상 속 가게와 하고 싶었던 것을 찾아 드려요.', style: TextStyle(color: Brand.sub)),
+      const SizedBox(height: 18),
       TextField(
         key: _fieldKey,
         controller: _link,
         decoration: InputDecoration(
-          hintText: 'https://youtube.com/shorts/...',
+          hintText: '링크 붙여넣기',
+          prefixIcon: const Icon(Icons.link_rounded),
           suffixIcon: IconButton(
             tooltip: '붙여넣기',
             icon: const Icon(Icons.content_paste_rounded),
@@ -279,40 +292,79 @@ class _FindPageState extends State<FindPage> {
         ),
         onSubmitted: (_) => _analyze(),
       ),
-      const SizedBox(height: 12),
-      FilledButton(key: _findKey, onPressed: _analyze, child: const Text('가게 찾기')),
-      const SizedBox(height: 28),
-      const Text('지금 링크가 없다면 예시 영상으로 해 보세요',
-          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
-      const SizedBox(height: 8),
+      const SizedBox(height: 10),
+      SizedBox(
+        height: 52,
+        child: FilledButton(key: _findKey, onPressed: _analyze, child: const Text('가게 찾기')),
+      ),
+      const SizedBox(height: 10),
+      const Wrap(
+        spacing: 6,
+        runSpacing: 6,
+        children: [
+          _Source(icon: Icons.smart_display_rounded, label: '유튜브 쇼츠·영상'),
+          _Source(icon: Icons.camera_alt_rounded, label: '인스타 릴스'),
+        ],
+      ),
+      const SizedBox(height: 24),
+      // 링크 얻는 법: 줄글 대신 세 단계로
+      Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(color: Brand.fill, borderRadius: BorderRadius.circular(16)),
+        child: const Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('링크는 이렇게 가져와요', style: TextStyle(fontWeight: FontWeight.w700)),
+            SizedBox(height: 12),
+            _HowStep(n: 1, text: '유튜브·인스타에서 영상의 공유 버튼'),
+            _HowStep(n: 2, text: '링크 복사'),
+            _HowStep(n: 3, text: '여기에 붙여넣고 가게 찾기', last: true),
+          ],
+        ),
+      ),
+      const SizedBox(height: 24),
+      const Text('링크가 없다면 예시로 해 보세요.', style: TextStyle(fontWeight: FontWeight.w700)),
+      const SizedBox(height: 10),
       for (final s in samples)
         Padding(
           padding: const EdgeInsets.only(bottom: 8),
-          child: OutlinedButton(
-            style: OutlinedButton.styleFrom(alignment: Alignment.centerLeft, padding: const EdgeInsets.all(14)),
-            onPressed: () {
-              _link.text = s.url;
-              _go('press');
-            },
-            child: Row(
-              children: [
-                const Icon(Icons.play_circle_outline_rounded),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(s.label, style: const TextStyle(fontWeight: FontWeight.w700)),
-                      Text(s.sub, style: const TextStyle(color: Brand.sub, fontSize: 12)),
-                    ],
-                  ),
+          child: Material(
+            color: Colors.white,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+              side: const BorderSide(color: Brand.line),
+            ),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(14),
+              onTap: () {
+                _link.text = s.url;
+                _go('press');
+              },
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Row(
+                  children: [
+                    const Icon(Icons.play_circle_fill_rounded, color: Brand.main, size: 30),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(s.label, style: const TextStyle(fontWeight: FontWeight.w700)),
+                          Text(s.sub, style: const TextStyle(color: Brand.sub, fontSize: 12)),
+                        ],
+                      ),
+                    ),
+                    const Text('넣기', style: TextStyle(color: Brand.main, fontWeight: FontWeight.w600)),
+                  ],
                 ),
-              ],
+              ),
             ),
           ),
         ),
     ];
   }
+
 
   Widget _loading() {
     return const Padding(
@@ -322,9 +374,9 @@ class _FindPageState extends State<FindPage> {
         children: [
           SizedBox(width: 48, height: 48, child: CircularProgressIndicator(strokeWidth: 3)),
           SizedBox(height: 20),
-          Text('영상을 보고 가게를 찾고 있어요', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+          Text('영상을 보고 가게를 찾고 있어요.', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
           SizedBox(height: 6),
-          Text('화면 자막까지 읽어서 쇼츠는 20초쯤 걸려요\n다른 앱으로 가도 괜찮아요',
+          Text('화면 자막까지 읽어서 쇼츠는 20초쯤 걸려요.\n다른 앱으로 가도 괜찮아요.',
               textAlign: TextAlign.center, style: TextStyle(color: Brand.sub, height: 1.5)),
         ],
       ),
@@ -337,13 +389,13 @@ class _FindPageState extends State<FindPage> {
       Row(
         children: [
           const Expanded(
-            child: Text('여행 지도에 담을 곳을 골라 주세요', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+            child: Text('여행 지도에 담을 곳을 골라 주세요.', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
           ),
           TextButton(onPressed: _toggleAll, child: Text(all ? '모두 해제' : '모두 선택')),
         ],
       ),
       if (_started.elapsed.inSeconds > 0)
-        Text('${_started.elapsed.inSeconds}초 만에 찾았어요', style: const TextStyle(color: Brand.sub, fontSize: 12)),
+        Text('${_started.elapsed.inSeconds}초 만에 찾았어요.', style: const TextStyle(color: Brand.sub, fontSize: 12)),
       const SizedBox(height: 8),
       for (final c in _candidates)
         Padding(
@@ -356,5 +408,56 @@ class _FindPageState extends State<FindPage> {
           ),
         ),
     ];
+  }
+}
+
+class _Source extends StatelessWidget {
+  const _Source({required this.icon, required this.label});
+
+  final IconData icon;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(color: Brand.soft, borderRadius: BorderRadius.circular(20)),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 16, color: Brand.main),
+          const SizedBox(width: 4),
+          Text(label, style: const TextStyle(color: Brand.main, fontSize: 12, fontWeight: FontWeight.w600)),
+        ],
+      ),
+    );
+  }
+}
+
+class _HowStep extends StatelessWidget {
+  const _HowStep({required this.n, required this.text, this.last = false});
+
+  final int n;
+  final String text;
+  final bool last;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.only(bottom: last ? 0 : 10),
+      child: Row(
+        children: [
+          Container(
+            width: 24,
+            height: 24,
+            alignment: Alignment.center,
+            decoration: const BoxDecoration(color: Brand.main, shape: BoxShape.circle),
+            child: Text('$n', style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700)),
+          ),
+          const SizedBox(width: 10),
+          Expanded(child: Text(text)),
+        ],
+      ),
+    );
   }
 }

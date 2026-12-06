@@ -91,7 +91,7 @@ class _CheckInPageState extends State<CheckInPage> {
                   Text('핀체크인 · ${widget.trip.name}', style: const TextStyle(color: Brand.sub)),
                   const SizedBox(height: 4),
                   Text(
-                    _finished ? '핀체크인을 마쳤어요' : '저장한 이유가\n아직 가능한지 보고 있어요',
+                    _finished ? '핀체크인을 마쳤어요.' : '저장한 이유가\n아직 가능한지 보고 있어요.',
                     style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700, height: 1.4),
                   ),
                   const SizedBox(height: 20),
@@ -117,7 +117,7 @@ class _CheckInPageState extends State<CheckInPage> {
                             style: const TextStyle(color: Brand.main, fontWeight: FontWeight.w700)),
                         const Spacer(),
                         if (_error == null)
-                          const Text('가게마다 홈페이지와 지도를 보고 있어요', style: TextStyle(color: Brand.sub, fontSize: 13)),
+                          const Text('가게마다 홈페이지와 지도를 보고 있어요.', style: TextStyle(color: Brand.sub, fontSize: 13)),
                       ],
                     ),
                     const SizedBox(height: 8),
@@ -189,7 +189,7 @@ class _CheckInPageState extends State<CheckInPage> {
                     )
                   else
                     const Center(
-                      child: Text('1분 안에 끝나요', style: TextStyle(color: Brand.sub, fontSize: 13)),
+                      child: Text('1분 안에 끝나요.', style: TextStyle(color: Brand.sub, fontSize: 13)),
                     ),
                 ],
               ),

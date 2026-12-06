@@ -78,7 +78,7 @@ class _CreatePageState extends State<CreatePage> {
     final city = _city.text.trim();
     final name = _name.text.trim().isEmpty ? '$city 여행' : _name.text.trim();
     if (city.isEmpty || _depart == null) {
-      setState(() => _error = '여행지와 출발일을 넣어 주세요');
+      setState(() => _error = '여행지와 출발일을 넣어 주세요.');
       return;
     }
     setState(() {
@@ -117,7 +117,7 @@ class _CreatePageState extends State<CreatePage> {
               children: [
                 const Text('어디로 떠나세요?', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700)),
                 const SizedBox(height: 4),
-                const Text('탑승권을 채우면 여행 지도가 만들어져요', style: TextStyle(color: Brand.sub)),
+                const Text('탑승권을 채우면 여행 지도가 만들어져요.', style: TextStyle(color: Brand.sub)),
                 const SizedBox(height: 20),
                 _ticket(checkIn),
                 const SizedBox(height: 14),
@@ -165,7 +165,7 @@ class _CreatePageState extends State<CreatePage> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Text('친구 초대는 지도를 만든 뒤에 할 수 있어요', style: TextStyle(color: Brand.sub, fontSize: 12)),
+              const Text('친구 초대는 지도를 만든 뒤에 할 수 있어요.', style: TextStyle(color: Brand.sub, fontSize: 12)),
               const SizedBox(height: 8),
               SizedBox(
                 width: double.infinity,
@@ -298,12 +298,12 @@ class _CreatePageState extends State<CreatePage> {
                         const SizedBox(height: 2),
                         Text(
                           checkIn == null
-                              ? '출발일을 고르면 정해져요'
+                              ? '출발일을 고르면 정해져요.'
                               : '${koreanDate(checkIn)} · ${checkInLabelFor(_depart, checkIn)}',
                           style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
                         ),
                         if (checkIn != null)
-                          const Text('눌러서 날짜를 바꿀 수 있어요', style: TextStyle(color: Brand.sub, fontSize: 12)),
+                          const Text('눌러서 날짜를 바꿀 수 있어요.', style: TextStyle(color: Brand.sub, fontSize: 12)),
                       ],
                     ),
                   ),

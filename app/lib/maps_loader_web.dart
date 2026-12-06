@@ -13,7 +13,7 @@ Future<void> loadMapsScript(String key) {
     if (!done.isCompleted) done.complete();
   }).toJS);
   script.addEventListener('error', ((web.Event _) {
-    if (!done.isCompleted) done.completeError(Exception('지도 스크립트를 불러오지 못했어요'));
+    if (!done.isCompleted) done.completeError(Exception('지도 스크립트를 불러오지 못했어요.'));
   }).toJS);
   web.document.head!.appendChild(script);
   return done.future;

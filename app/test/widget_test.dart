@@ -39,7 +39,7 @@ void main() {
       'place': {'short_address': '고쿠라키타구 교마치', 'address': '긴 주소'},
     });
     expect(p.address, '고쿠라키타구 교마치');
-    expect(p.checkNote, '지금 영업 중이에요');
+    expect(p.checkNote, '지금 영업 중이에요.');
     expect(p.checkSource, 'https://maps.google.com/?cid=1');
 
     final changed = Pin.fromJson({
@@ -81,7 +81,7 @@ void main() {
     expect(t.isCheckInDay(DateTime(2026, 12, 6)), isFalse);
     expect(t.isCheckInDay(DateTime(2026, 12, 17)), isTrue);
     expect(t.checkInDate, DateTime(2026, 12, 17));
-    expect(TripMap.fromJson({'id': 'b', 'name': 'x'}).period, '출발일을 정해 주세요');
+    expect(TripMap.fromJson({'id': 'b', 'name': 'x'}).period, '출발일을 정해 주세요.');
     expect(t.checkInLabel, '출발 하루 전');
 
     // 일주일 전에 확인하고 싶으면 핀체크인 날을 바꿀 수 있고, 그날부터 출발일까지 열림
@@ -129,6 +129,6 @@ void main() {
     ));
     expect(find.text('뉴로바타 카타나쇼쿠도'), findsOneWidget);
     expect(find.text('“로바타야키를 눈앞에서 구워 줌”'), findsOneWidget);
-    expect(find.text('지도에서 위치를 찾지 못했어요'), findsOneWidget);
+    expect(find.text('지도에서 위치를 찾지 못했어요.'), findsOneWidget);
   });
 }
