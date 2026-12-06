@@ -1,3 +1,5 @@
+import 'dart:ui';
+
 import 'package:flutter/material.dart';
 
 import 'home_page.dart';
@@ -19,6 +21,8 @@ class PinCheckApp extends StatelessWidget {
       title: 'PinCheck',
       debugShowCheckedModeBanner: false,
       theme: buildTheme(),
+      // 웹에서도 마우스로 목록과 시트를 끌 수 있게
+      scrollBehavior: const MaterialScrollBehavior().copyWith(dragDevices: PointerDeviceKind.values.toSet()),
       home: const HomePage(),
     );
   }

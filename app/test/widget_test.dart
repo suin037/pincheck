@@ -4,7 +4,6 @@ import 'package:pincheck/candidate_tile.dart';
 import 'package:pincheck/invite.dart';
 import 'package:pincheck/models.dart';
 import 'package:pincheck/share.dart';
-import 'package:pincheck/status_badge.dart';
 
 void main() {
   test('서버 후보 JSON을 화면용으로 바꾼다', () {
@@ -66,11 +65,55 @@ void main() {
     expect(firstUrl(null), isNull);
   });
 
-  testWidgets('상태 배지는 확인 결과가 있을 때만 보인다', (tester) async {
-    await tester.pumpWidget(const MaterialApp(
-      home: Scaffold(body: Column(children: [StatusBadge(status: '종료'), StatusBadge(status: null)])),
-    ));
-    expect(find.text('종료'), findsOneWidget);
+  test('서버 상태 4가지를 화면에서는 3색으로 묶는다', () {
+    expect(verdictOf('유효'), Verdict.ok);
+    expect(verdictOf('종료'), Verdict.issue);
+    expect(verdictOf('변경'), Verdict.issue);
+    expect(verdictOf('확인 불가'), Verdict.unknown);
+    expect(verdictOf(null), Verdict.unchecked);
+    expect(verdictLabel(Verdict.issue), '확인 필요');
+  });
+
+  test('여행 지도는 기간과 핀체크인하는 날을 계산한다', () {
+    final t = TripMap.fromJson({'id': 'a', 'name': '일본 여행', 'city': '도쿄', 'depart_on': '2026-12-18', 'return_on': '2026-12-21'});
+    expect(t.period, '12/18 – 12/21 · 도쿄');
+    expect(t.daysLeft(DateTime(2026, 12, 6)), 12);
+    expect(t.isCheckInDay(DateTime(2026, 12, 6)), isFalse);
+    expect(t.isCheckInDay(DateTime(2026, 12, 17)), isTrue);
+    expect(t.checkInDate, DateTime(2026, 12, 17));
+    expect(TripMap.fromJson({'id': 'b', 'name': 'x'}).period, '출발일을 정해 주세요');
+    expect(t.checkInLabel, '출발 하루 전');
+
+    // 일주일 전에 확인하고 싶으면 핀체크인 날을 바꿀 수 있고, 그날부터 출발일까지 열림
+    final week = TripMap.fromJson({'id': 'c', 'name': '도쿄', 'depart_on': '2026-12-18', 'check_on': '2026-12-11'});
+    expect(week.checkInLabel, '출발 7일 전');
+    expect(week.isCheckInDay(DateTime(2026, 12, 10)), isFalse);
+    expect(week.isCheckInDay(DateTime(2026, 12, 11)), isTrue);
+    expect(week.isCheckInDay(DateTime(2026, 12, 19)), isFalse);
+  });
+
+  test('원본 영상은 가게가 나온 장면 2초 전부터 연다', () {
+    expect(videoLink('https://youtube.com/shorts/hjEYscNRmMY?si=abc', 12),
+        'https://www.youtube.com/watch?v=hjEYscNRmMY&t=10s');
+    expect(videoLink('https://youtu.be/3aC9jRjOZSk', 1), 'https://www.youtube.com/watch?v=3aC9jRjOZSk');
+    expect(videoLink('https://www.instagram.com/reel/DZxFL22OBEz/', 30), 'https://www.instagram.com/reel/DZxFL22OBEz/');
+    expect(canJumpInVideo('https://www.instagram.com/reel/x/'), isFalse);
+  });
+
+  test('핀은 할 일 한 줄과 도시·동네를 보여 준다', () {
+    final p = Pin.fromJson({
+      'id': 'a',
+      'name': '라멘 FeeL',
+      'reasons': ['유자 향이 확 올라오는 시오라멘'],
+      'todo': '유자 시오라멘 먹기',
+      'city': '도쿄',
+      'town': '신주쿠',
+      'saved_by_ids': ['f00d'],
+    });
+    expect(p.headline, '유자 시오라멘 먹기');
+    expect(p.place, '도쿄 · 신주쿠');
+    expect(p.savedByIds, ['f00d']);
+    expect(Pin.fromJson({'id': 'b', 'name': 'x', 'reasons': ['야키카레']}).headline, '야키카레');
   });
 
   testWidgets('후보에 이름과 가고 싶은 이유가 보인다', (tester) async {
@@ -85,7 +128,7 @@ void main() {
       home: Scaffold(body: CandidateTile(candidate: c, selected: true, onChanged: (_) {})),
     ));
     expect(find.text('뉴로바타 카타나쇼쿠도'), findsOneWidget);
-    expect(find.text('· 로바타야키를 눈앞에서 구워 줌'), findsOneWidget);
+    expect(find.text('“로바타야키를 눈앞에서 구워 줌”'), findsOneWidget);
     expect(find.text('지도에서 위치를 찾지 못했어요'), findsOneWidget);
   });
 }

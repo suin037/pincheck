@@ -59,8 +59,34 @@ class Api {
     return data;
   }
 
-  Future<Map<String, dynamic>> createMap() async {
-    return Map<String, dynamic>.from(await _post('/maps'));
+  Future<dynamic> _patch(String path, Map<String, dynamic> body) async {
+    final res = await _client.patch(
+      _uri(path),
+      headers: {..._headers, 'Content-Type': 'application/json'},
+      body: jsonEncode(body),
+    );
+    return _decode(res);
+  }
+
+  Future<Map<String, dynamic>> createMap({
+    String? name,
+    String? city,
+    String? departOn,
+    String? returnOn,
+    String? checkOn,
+  }) async {
+    final body = {
+      if (name != null) 'name': name,
+      'city': city,
+      'depart_on': departOn,
+      'return_on': returnOn,
+      'check_on': checkOn,
+    };
+    return Map<String, dynamic>.from(await _post('/maps', body));
+  }
+
+  Future<Map<String, dynamic>> editMap(String mapId, Map<String, dynamic> fields) async {
+    return Map<String, dynamic>.from(await _patch('/maps/$mapId', fields));
   }
 
   Future<Map<String, dynamic>?> getMap(String mapId) async {

@@ -39,6 +39,7 @@ dependencies:
   shared_preferences: ^2.5.6
   google_maps_flutter: ^2.20.0
   web: ^1.1.2
+  pointer_interceptor: ^0.10.1
   url_launcher: ^6.3.3
 
 dev_dependencies:
@@ -64,6 +65,7 @@ flutter:
   uses-material-design: true
   assets:
     - assets/pins/
+    - assets/stamps/
   fonts:
     - family: Pretendard
       fonts:
