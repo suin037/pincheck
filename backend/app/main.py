@@ -14,6 +14,7 @@ class MapIn(BaseModel):
     city: str | None = None
     depart_on: str | None = None
     return_on: str | None = None
+    check_on: str | None = None
 
 
 class MapEdit(BaseModel):
@@ -21,6 +22,7 @@ class MapEdit(BaseModel):
     city: str | None = None
     depart_on: str | None = None
     return_on: str | None = None
+    check_on: str | None = None
 
 
 class AnalyzeIn(BaseModel):
@@ -53,7 +55,7 @@ def health():
 
 @app.post("/maps")
 def create_map(body: MapIn):
-    return db.create_map(body.name, body.city, body.depart_on, body.return_on)
+    return db.create_map(body.name, body.city, body.depart_on, body.return_on, body.check_on)
 
 
 @app.get("/maps/{map_id}")

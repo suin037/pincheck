@@ -8,7 +8,7 @@ from . import config
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS maps (
     id TEXT PRIMARY KEY, name TEXT, created_at TEXT,
-    city TEXT, depart_on TEXT, return_on TEXT
+    city TEXT, depart_on TEXT, return_on TEXT, check_on TEXT
 );
 CREATE TABLE IF NOT EXISTS jobs (
     id TEXT PRIMARY KEY, map_id TEXT, url TEXT, status TEXT,
@@ -48,7 +48,8 @@ def init() -> None:
         c.executescript(SCHEMA)
         # 예전에 만든 DB에는 나중에 생긴 칸이 없어서 추가
         for table, col in (("pins", "saved_by"), ("pins", "todo"), ("pins", "city"), ("pins", "town"),
-                           ("maps", "city"), ("maps", "depart_on"), ("maps", "return_on")):
+                           ("maps", "city"), ("maps", "depart_on"), ("maps", "return_on"),
+                           ("maps", "check_on")):
             cols = [r["name"] for r in c.execute(f"PRAGMA table_info({table})")]
             if col not in cols:
                 c.execute(f"ALTER TABLE {table} ADD COLUMN {col} TEXT")
@@ -68,17 +69,18 @@ def _dumps(v):
 
 
 def create_map(name: str, city: str | None = None, depart_on: str | None = None,
-               return_on: str | None = None) -> dict:
+               return_on: str | None = None, check_on: str | None = None) -> dict:
+    # check_on이 비어 있으면 앱에서 출발 하루 전을 핀체크인하는 날로 씀
     m = {"id": new_id(), "name": name, "created_at": now(),
-         "city": city, "depart_on": depart_on, "return_on": return_on}
+         "city": city, "depart_on": depart_on, "return_on": return_on, "check_on": check_on}
     with conn() as c:
-        c.execute("INSERT INTO maps (id, name, created_at, city, depart_on, return_on) "
-                  "VALUES (:id, :name, :created_at, :city, :depart_on, :return_on)", m)
+        c.execute("INSERT INTO maps (id, name, created_at, city, depart_on, return_on, check_on) "
+                  "VALUES (:id, :name, :created_at, :city, :depart_on, :return_on, :check_on)", m)
     return m
 
 
 def update_map(map_id: str, fields: dict) -> dict | None:
-    keys = [k for k in ("name", "city", "depart_on", "return_on") if k in fields]
+    keys = [k for k in ("name", "city", "depart_on", "return_on", "check_on") if k in fields]
     if keys:
         with conn() as c:
             c.execute(f"UPDATE maps SET {', '.join(f'{k}=?' for k in keys)} WHERE id=?",

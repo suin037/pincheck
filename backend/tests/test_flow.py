@@ -273,6 +273,10 @@ def test_map_keeps_trip_dates():
     c.patch(f"/maps/{m['id']}", json={"return_on": "2026-12-21"})
     got = c.get(f"/maps/{m['id']}").json()
     assert (got["city"], got["depart_on"], got["return_on"]) == ("도쿄", "2026-12-18", "2026-12-21")
+    # 핀체크인 날은 비워 두면 하루 전, 사용자가 일주일 전으로 바꿀 수 있음
+    assert got["check_on"] is None
+    c.patch(f"/maps/{m['id']}", json={"check_on": "2026-12-11"})
+    assert c.get(f"/maps/{m['id']}").json()["check_on"] == "2026-12-11"
 
 
 def test_pin_keeps_todo_and_saver_ids(monkeypatch):
