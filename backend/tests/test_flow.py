@@ -71,6 +71,11 @@ def test_query_without_name_uses_reason():
     assert places.build_query(c) == "スシロー 기타큐슈"
 
 
+def test_parse_llm_json_with_trailing_comma():
+    text = '{"places": [{"name": "스시로", "reasons": ["가성비"],}, ]}'
+    assert extract.parse_places_json(text)[0]["name"] == "스시로"
+
+
 def test_parse_llm_json_with_code_fence():
     ps = extract.parse_places_json(FAKE_LLM)
     assert len(ps) == 3 and ps[1]["name"] is None

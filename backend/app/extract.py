@@ -1,4 +1,5 @@
 import json
+import re
 from functools import lru_cache
 
 from . import config
@@ -21,7 +22,7 @@ PROMPT = """너는 여행 영상에서 사람들이 "가고 싶은 곳"을 정�
       "map_url": "설명란에 이 가게의 지도 링크(maps.app.goo.gl 등)가 있으면 그대로, 없으면 null",
       "category": "food | cafe | bar | exhibition | popup | shop | sight | lodging | transport | other",
       "reasons": ["가고 싶은 이유. 거기서 무엇을 하고 왜 좋은지를 영상 속 말 그대로 한 문장으로"],
-      "todo": "거기서 할 일 한 가지를 '~하기'로 짧게 (예: 유자 시오라멘 먹기, 모지코역 야경 보기). 15자 안쪽",
+      "todo": "거기서 할 일 한 가지를 '~하기'로 짧게 (예: 유자 시오라멘 먹기, 해 질 녘 항구 야경 보기). 15자 안쪽",
       "period": "기간 한정 정보가 있으면 (예: 11월까지), 없으면 null",
       "time_sec": 영상에서 이 장소가 처음 나오는 시간(초, 자막의 [분:초] 기준). 모르면 null,
       "evidence": "근거가 된 자막/캡션 문장 그대로"
@@ -37,6 +38,7 @@ PROMPT = """너는 여행 영상에서 사람들이 "가고 싶은 곳"을 정�
   나쁜 예: "야키니쿠" / 좋은 예: "두툼한 소혀 구이가 맛있다고 함"
 - 메뉴 이름, 가격, 운영 기간, 한정 판매처럼 나중에 확인할 수 있는 정보가 영상에 있으면 이유에 꼭 넣어라.
 - todo는 reasons에서 가장 중요한 하나를 메뉴나 대상 이름이 들어가게 줄여라. "맛집 가기", "구경하기"처럼 흐리게 쓰지 마라.
+  가게 이름은 따로 보이니 todo에 넣지 마라. 나쁜 예: "요시노야에서 정식 먹기" / 좋은 예: "싸고 든든한 아침 정식 먹기"
 - 한 영상에 장소가 여러 개면 모두 넣어라.
 
 === 영상 ===
@@ -96,7 +98,12 @@ def _generate(contents, cfg):
 def parse_places_json(text: str) -> list[dict]:
     # 응답 앞뒤에 ```json 이 붙어 오는 경우가 있어서 중괄호 사이만 사용
     t = text.strip()
-    data = json.loads(t[t.find("{"): t.rfind("}") + 1])
+    t = t[t.find("{"): t.rfind("}") + 1]
+    try:
+        data = json.loads(t)
+    except json.JSONDecodeError:
+        # 가벼운 모델이 마지막 항목 뒤에 쉼표를 남기는 경우가 있어서 지우고 다시 읽음
+        data = json.loads(re.sub(r",\s*([}\]])", r"\1", t))
     return [p for p in data.get("places", []) if isinstance(p, dict)]
 
 
@@ -130,7 +137,11 @@ def _ask_places(task: str, video_text: str, youtube_id: str | None) -> list[dict
         thinking_config=types.ThinkingConfig(thinking_level=config.GEMINI_THINKING),
     )
     resp = _generate(types.Content(parts=parts), cfg)
-    return parse_places_json(resp.text)
+    try:
+        return parse_places_json(resp.text)
+    except json.JSONDecodeError:
+        # 그래도 JSON이 깨져 있으면 한 번만 다시 물어봄
+        return parse_places_json(_generate(types.Content(parts=parts), cfg).text)
 
 
 NAME_PROMPT = """이 영상 구간은 여행 영상의 일부다. 이 장면에 나오는 가게는 "{hint}"(으)로 소개됐다.
