@@ -15,6 +15,7 @@ class PassportDrawer extends StatelessWidget {
     required this.onInvite,
     required this.onJoin,
     required this.onRename,
+    required this.onKeep,
   });
 
   final String? nickname;
@@ -25,6 +26,7 @@ class PassportDrawer extends StatelessWidget {
   final VoidCallback onInvite;
   final VoidCallback onJoin;
   final VoidCallback onRename;
+  final VoidCallback onKeep;
 
   @override
   Widget build(BuildContext context) {
@@ -103,6 +105,12 @@ class PassportDrawer extends StatelessWidget {
               leading: const Icon(Icons.link_rounded, color: Brand.main),
               title: const Text('초대받은 지도 열기'),
               onTap: onJoin,
+            ),
+            ListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+              leading: const Icon(Icons.download_rounded, color: Brand.main),
+              title: const Text('앱 받기 · 소식 받기'),
+              onTap: onKeep,
             ),
           ],
         ),

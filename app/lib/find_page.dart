@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 
 import 'api.dart';
 import 'candidate_tile.dart';
+import 'coach.dart';
 import 'models.dart';
+import 'samples.dart';
 import 'theme.dart';
 import 'track.dart';
 
@@ -16,6 +18,7 @@ class FindPage extends StatefulWidget {
     this.url,
     this.by,
     this.byId,
+    this.guide = false,
   });
 
   final Api api;
@@ -25,6 +28,8 @@ class FindPage extends StatefulWidget {
   final String? url;
   final String? by;
   final String? byId;
+  // 예시 영상으로 들어오면 링크만 채워 두고 사용자가 직접 눌러 보게 안내
+  final bool guide;
 
   @override
   State<FindPage> createState() => _FindPageState();
@@ -39,11 +44,20 @@ class _FindPageState extends State<FindPage> {
   final Set<int> _chosen = {};
   final _started = Stopwatch();
   late String _target = widget.mapId;
+  // 안내 단계: press(가게 찾기 누르기) → look(찾은 가게 보기) → save(담기 누르기) → null
+  String? _step;
+  final _findKey = GlobalKey();
+  final _firstKey = GlobalKey();
+  final _saveKey = GlobalKey();
 
   @override
   void initState() {
     super.initState();
-    if (widget.url != null) {
+    if (widget.guide && widget.url != null) {
+      _link.text = widget.url!;
+      _step = 'press';
+      Track.log('guide', screen: 'find', mapId: widget.mapId, value: 'press');
+    } else if (widget.url != null) {
       _link.text = widget.url!;
       WidgetsBinding.instance.addPostFrameCallback((_) => _analyze());
     }
@@ -67,11 +81,13 @@ class _FindPageState extends State<FindPage> {
     _started
       ..reset()
       ..start();
-    Track.log('analyze', screen: 'find', mapId: widget.mapId, value: url.contains('instagram') ? 'instagram' : 'youtube');
+    Track.log('analyze', screen: 'find', mapId: widget.mapId,
+        value: '${url.contains('instagram') ? 'instagram' : 'youtube'}/${isSample(url) ? 'sample' : 'own'}');
     try {
       final job = await widget.api.analyze(widget.mapId, url, true);
       _jobId = job['id'].toString();
-      final result = await _waitJob(_jobId!);
+      // 같은 영상을 전에 분석했으면 서버가 바로 결과를 줌
+      final result = job['status'] == 'pending' ? await _waitJob(_jobId!) : job;
       if (result['status'] == 'error') {
         throw ApiError('분석하지 못했어요: ${result['error']}');
       }
@@ -83,7 +99,9 @@ class _FindPageState extends State<FindPage> {
         _candidates = list;
         _chosen.addAll(list.where((c) => c.defaultSelected).map((c) => c.cid));
         if (list.isEmpty) _error = '영상에서 가게를 찾지 못했어요.';
+        if (_step != null) _step = list.isEmpty ? null : 'look';
       });
+      if (_step == 'look') Track.log('guide', screen: 'find', mapId: widget.mapId, value: 'look');
     } catch (e) {
       Track.log('analyze_error', screen: 'find', mapId: widget.mapId, value: e.toString().split('\n').first);
       setState(() => _error = e.toString());
@@ -106,11 +124,12 @@ class _FindPageState extends State<FindPage> {
 
   Future<void> _save() async {
     if (_jobId == null || _chosen.isEmpty) return;
+    if (_step != null) Track.log('guide', screen: 'find', mapId: _target, value: 'save_done');
     setState(() => _busy = true);
     try {
       await widget.api.savePins(_target, _jobId!, _chosen.toList(), by: widget.by, byId: widget.byId);
       Track.log('save_choice', screen: 'find', mapId: _target, value: '${_chosen.length}/${_candidates.length}');
-      if (mounted) Navigator.pop(context, (_chosen.length, _target));
+      if (mounted) Navigator.pop(context, (_chosen.length, _target, isSample(_link.text)));
     } catch (e) {
       setState(() {
         _error = e.toString();
@@ -132,7 +151,23 @@ class _FindPageState extends State<FindPage> {
   @override
   Widget build(BuildContext context) {
     final showInput = _candidates.isEmpty && !_busy;
-    return Scaffold(
+    final coach = switch (_step) {
+      'press' when showInput => (_findKey, '예시 영상 링크를 넣어 두었어요\n\'가게 찾기\'를 눌러 보세요', true),
+      'look' => (_firstKey, '영상에서 찾은 가게예요\n가게 이름과 하고 싶었던 것, 그 장면까지 찾아요\n(눌러서 계속)', false),
+      'save' => (_saveKey, '마음에 드는 곳만 골라\n지도에 담아 보세요', true),
+      _ => null,
+    };
+    return Coach(
+      target: coach?.$1,
+      text: coach?.$2 ?? '',
+      passThrough: coach?.$3 ?? true,
+      // look은 아무 데나 누르면 다음, 나머지는 어두운 곳을 누르면 안내를 끔
+      onTap: () {
+        final next = _step == 'look' ? 'save' : null;
+        Track.log('guide', screen: 'find', mapId: widget.mapId, value: next ?? 'skip_$_step');
+        setState(() => _step = next);
+      },
+      child: Scaffold(
       appBar: AppBar(
         leading: IconButton(
           icon: const Icon(Icons.close_rounded),
@@ -174,6 +209,7 @@ class _FindPageState extends State<FindPage> {
                   children: [
                     if (widget.trips.length > 1) _targetPicker(),
                     SizedBox(
+                      key: _saveKey,
                       width: double.infinity,
                       child: FilledButton(
                         onPressed: _busy || _chosen.isEmpty ? null : _save,
@@ -184,6 +220,7 @@ class _FindPageState extends State<FindPage> {
                 ),
               ),
             ),
+      ),
     );
   }
 
@@ -220,7 +257,7 @@ class _FindPageState extends State<FindPage> {
       const Text('유튜브 쇼츠나 인스타 릴스 링크를 붙여넣어 주세요',
           style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
       const SizedBox(height: 4),
-      const Text('영상을 보고 가게와 가고 싶은 이유를 찾아 드려요. 다음부터는 앱에서 공유하면 바로 담겨요.',
+      const Text('영상을 보고 가게와 가고 싶은 이유를 찾아 드려요. 유튜브·인스타 앱에서 공유 → 링크 복사 후 여기에 붙여넣어요.',
           style: TextStyle(color: Brand.sub, height: 1.5)),
       const SizedBox(height: 12),
       TextField(
@@ -229,7 +266,38 @@ class _FindPageState extends State<FindPage> {
         onSubmitted: (_) => _analyze(),
       ),
       const SizedBox(height: 12),
-      FilledButton(onPressed: _analyze, child: const Text('가게 찾기')),
+      FilledButton(key: _findKey, onPressed: _analyze, child: const Text('가게 찾기')),
+      const SizedBox(height: 28),
+      const Text('지금 링크가 없다면 예시 영상으로 해 보세요',
+          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+      const SizedBox(height: 8),
+      for (final s in samples)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: OutlinedButton(
+            style: OutlinedButton.styleFrom(alignment: Alignment.centerLeft, padding: const EdgeInsets.all(14)),
+            onPressed: () {
+              _link.text = s.url;
+              setState(() => _step = 'press');
+              Track.log('guide', screen: 'find', mapId: widget.mapId, value: 'press');
+            },
+            child: Row(
+              children: [
+                const Icon(Icons.play_circle_outline_rounded),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(s.label, style: const TextStyle(fontWeight: FontWeight.w700)),
+                      Text(s.sub, style: const TextStyle(color: Brand.sub, fontSize: 12)),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
     ];
   }
 
@@ -266,6 +334,7 @@ class _FindPageState extends State<FindPage> {
       const SizedBox(height: 8),
       for (final c in _candidates)
         Padding(
+          key: c == _candidates.first ? _firstKey : null,
           padding: const EdgeInsets.only(bottom: 8),
           child: CandidateTile(
             candidate: c,

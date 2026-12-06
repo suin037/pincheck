@@ -66,6 +66,7 @@ flutter:
   assets:
     - assets/pins/
     - assets/stamps/
+    - assets/onboarding/
   fonts:
     - family: Pretendard
       fonts:

@@ -12,9 +12,12 @@ import 'create_page.dart';
 import 'detail_page.dart';
 import 'find_page.dart';
 import 'invite.dart';
+import 'keep_using.dart';
 import 'models.dart';
+import 'onboarding.dart';
 import 'passport_drawer.dart';
 import 'pin_map.dart';
+import 'samples.dart';
 import 'share.dart';
 import 'stamp.dart';
 import 'theme.dart';
@@ -36,6 +39,7 @@ class _HomePageState extends State<HomePage> {
 
   String? _nickname;
   String? _memberId;
+  bool _onboarded = true;
   bool _loading = true;
   String? _error;
   String? _pendingUrl;
@@ -63,6 +67,7 @@ class _HomePageState extends State<HomePage> {
     try {
       final prefs = await SharedPreferences.getInstance();
       _nickname = prefs.getString('nickname');
+      _onboarded = prefs.getBool('onboarded') ?? false;
       // 이름은 바뀔 수 있어서, 저장한 사람은 기기마다 만든 id로 구분
       _memberId = prefs.getString('member_id');
       if (_memberId == null) {
@@ -279,10 +284,11 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> _openFind([String? url]) async {
     if (_trip == null) return;
-    Track.log('find_open', screen: 'home', mapId: _trip!.id, value: url == null ? 'plus_button' : 'share');
+    Track.log('find_open', screen: 'home', mapId: _trip!.id,
+        value: url == null ? 'plus_button' : (isSample(url) ? 'sample' : 'share'));
     if (_nickname == null) await _askNickname();
     if (!mounted) return;
-    final saved = await Navigator.push<(int, String)>(
+    final saved = await Navigator.push<(int, String, bool)>(
       context,
       MaterialPageRoute(
         builder: (_) => FindPage(
@@ -292,12 +298,13 @@ class _HomePageState extends State<HomePage> {
           url: url,
           by: _nickname,
           byId: _memberId,
+          guide: url != null && isSample(url),
         ),
       ),
     );
     if (saved == null || saved.$1 == 0) return;
-    final (n, mapId) = saved;
-    Track.log('saved', screen: 'find', mapId: mapId, value: n);
+    final (n, mapId, sample) = saved;
+    Track.log('saved', screen: 'find', mapId: mapId, value: '$n/${sample ? 'sample' : 'own'}');
     // 다른 지도에 담았으면 그 지도로 넘어가서 바로 보여 줌
     if (mapId != _trip!.id) {
       await _openTrip(mapId);
@@ -306,6 +313,12 @@ class _HomePageState extends State<HomePage> {
     }
     final name = _trip?.name ?? '여행 지도';
     _toast('$name에 $n곳을 담았어요');
+    // 처음 담기를 마치면 한 번만 "계속 쓰고 싶다면" 안내
+    final prefs = await SharedPreferences.getInstance();
+    if (!(prefs.getBool('keep_shown') ?? false) && mounted) {
+      await prefs.setBool('keep_shown', true);
+      if (mounted) await showKeepUsing(context, from: sample ? 'after_sample' : 'after_own');
+    }
   }
 
   void _openDetail(Pin p, [String from = 'card']) {
@@ -410,6 +423,13 @@ class _HomePageState extends State<HomePage> {
     if (_loading) {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
+    if (!_onboarded) {
+      return Onboarding(onDone: () async {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setBool('onboarded', true);
+        setState(() => _onboarded = true);
+      });
+    }
     if (_error != null) return _errorView();
     if (_trip == null) {
       Track.once('start_view', 'view', screen: 'start');
@@ -444,6 +464,10 @@ class _HomePageState extends State<HomePage> {
         onRename: () {
           _scaffold.currentState?.closeDrawer();
           _askNickname();
+        },
+        onKeep: () {
+          _scaffold.currentState?.closeDrawer();
+          showKeepUsing(context, from: 'drawer');
         },
         ),
       ),
@@ -717,15 +741,26 @@ class _HomePageState extends State<HomePage> {
           const SizedBox(height: 14),
           _tripCard(trip, checked),
           const SizedBox(height: 12),
-          if (_pins.isEmpty)
+          if (_pins.isEmpty) ...[
             const Padding(
-              padding: EdgeInsets.symmetric(vertical: 24),
+              padding: EdgeInsets.fromLTRB(0, 20, 0, 14),
               child: Text(
-                '아직 담은 곳이 없어요\n유튜브나 인스타에서 여행 영상을 PinCheck로 공유하거나\n+ 버튼에 링크를 넣어 보세요',
+                '아직 담은 곳이 없어요\n여행 영상 링크를 + 버튼에 넣거나, 예시 영상으로 먼저 해 보세요',
                 textAlign: TextAlign.center,
                 style: TextStyle(color: Brand.sub, height: 1.6),
               ),
             ),
+            for (final s in samples)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(minimumSize: const Size(double.infinity, 52)),
+                  onPressed: () => _openFind(s.url),
+                  icon: const Icon(Icons.play_circle_outline_rounded),
+                  label: Text('예시로 해 보기 · ${s.label}'),
+                ),
+              ),
+          ],
           for (final p in shown)
             Padding(
               padding: const EdgeInsets.only(bottom: 10),

@@ -55,3 +55,32 @@ class Track {
     if (_once.add(key)) log(event, screen: screen, mapId: mapId, value: value);
   }
 }
+
+// 계속 쓰고 싶다는 사람의 이메일. 가설과는 별개로 "앞으로 쓰겠다"는 신호를 모음
+// 시트 app_signup 탭 첫 줄: id, time_stamp, email, utm, device, from
+Future<bool> sendSignup(String email, String from) async {
+  final member = Track._member;
+  if (_logUrl.isEmpty || member == null) return false;
+  final now = DateTime.now();
+  String two(int n) => n.toString().padLeft(2, '0');
+  final row = {
+    'id': member,
+    'time_stamp': '${now.year}-${two(now.month)}-${two(now.day)} ${two(now.hour)}:${two(now.minute)}:${two(now.second)}',
+    'email': email,
+    'utm': Track._utm ?? '',
+    'device': kIsWeb ? 'web' : defaultTargetPlatform.name,
+    'from': from,
+  };
+  final uri = Uri.parse(_logUrl).replace(queryParameters: {
+    'action': 'insert',
+    'table': 'app_signup',
+    'data': jsonEncode(row),
+  });
+  try {
+    await http.get(uri);
+    return true;
+  } catch (_) {
+    // 웹에서는 응답을 못 읽어도 시트에는 들어가는 경우가 많아서 성공으로 봄
+    return kIsWeb;
+  }
+}
