@@ -112,9 +112,9 @@ Verdict verdictOf(String? status) {
 
 String verdictLabel(Verdict v) {
   return switch (v) {
-    Verdict.ok => '갈 수 있어요.',
+    Verdict.ok => '갈 수 있어요',
     Verdict.issue => '확인 필요',
-    Verdict.unknown => '아직 몰라요.',
+    Verdict.unknown => '아직 몰라요',
     Verdict.unchecked => '핀체크인 전',
   };
 }
@@ -270,6 +270,17 @@ String? categoryLabel(String? code) => _categories[code];
 
 String? _shortAddress(Map<String, dynamic>? place) {
   return place?['short_address'] as String? ?? place?['address'] as String?;
+}
+
+// 카드에는 짧은 결론만. 자세한 이유는 상세 화면에서
+String? cardNote(String? status) {
+  return switch (status) {
+    '유효' => '지금 영업 중이에요.',
+    '종료' => '폐업해서 갈 수 없어요.',
+    '변경' => '바뀐 점이 있어요. 눌러서 확인해 주세요.',
+    '확인 불가' => '정보를 찾지 못했어요. 눌러서 확인해 주세요.',
+    _ => null,
+  };
 }
 
 String? statusNote(String? status) {

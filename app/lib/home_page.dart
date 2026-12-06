@@ -1258,9 +1258,9 @@ class _PinCard extends StatelessWidget {
                   ),
                 ),
               ],
-              if (checked && p.checkNote != null) ...[
+              if (checked && cardNote(p.checkStatus) != null) ...[
                 const SizedBox(height: 10),
-                Text(p.checkNote!,
+                Text(cardNote(p.checkStatus)!,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(color: verdictColors[p.verdict], fontSize: 13, fontWeight: FontWeight.w600)),
