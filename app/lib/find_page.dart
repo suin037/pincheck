@@ -399,9 +399,9 @@ class _FindPageState extends State<FindPage> {
       const SizedBox(height: 8),
       for (final c in _candidates)
         Padding(
-          key: c == _candidates.first ? _firstKey : null,
           padding: const EdgeInsets.only(bottom: 8),
           child: CandidateTile(
+            key: c == _candidates.first ? _firstKey : null,
             candidate: c,
             selected: _chosen.contains(c.cid),
             onChanged: (v) => setState(() => v ? _chosen.add(c.cid) : _chosen.remove(c.cid)),

@@ -139,14 +139,13 @@ class _CoachState extends State<Coach> with SingleTickerProviderStateMixin {
     return [
       // 반짝이는 테두리
       if (!dot) Positioned.fromRect(
-        rect: r.inflate(5),
+        rect: r.inflate(3),
         child: AnimatedBuilder(
           animation: _pulse,
           builder: (_, __) => DecoratedBox(
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: Brand.main.withValues(alpha: 0.35 + 0.65 * _pulse.value), width: 2.5),
-              boxShadow: [BoxShadow(color: Brand.main.withValues(alpha: 0.35 * _pulse.value), blurRadius: 16, spreadRadius: 2)],
+              borderRadius: BorderRadius.circular(17),
+              border: Border.all(color: Brand.main.withValues(alpha: 0.4 + 0.6 * _pulse.value), width: 2.5),
             ),
           ),
         ),
@@ -191,7 +190,7 @@ class _Arrow extends CustomPainter {
   bool shouldRepaint(_Arrow old) => old.up != up;
 }
 
-// 구멍(안내하는 곳)만 남기고 살짝 흐리게, 구멍 밖 터치는 막음
+// 화면은 흐리게 하지 않고, 구멍(안내하는 곳) 밖 터치만 막음
 class _Block extends CustomPainter {
   _Block(this.holes);
 
@@ -200,13 +199,7 @@ class _Block extends CustomPainter {
   List<RRect> get _r => [for (final h in holes) RRect.fromRectAndRadius(h.inflate(8), const Radius.circular(14))];
 
   @override
-  void paint(Canvas canvas, Size size) {
-    var path = Path()..addRect(Offset.zero & size);
-    for (final r in _r) {
-      path = Path.combine(PathOperation.difference, path, Path()..addRRect(r));
-    }
-    canvas.drawPath(path, Paint()..color = const Color(0x221A1F36));
-  }
+  void paint(Canvas canvas, Size size) {}
 
   @override
   bool? hitTest(Offset position) => !_r.any((r) => r.contains(position));

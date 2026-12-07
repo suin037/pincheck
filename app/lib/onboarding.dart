@@ -264,8 +264,6 @@ class _Shot extends StatelessWidget {
                     errorBuilder: (_, __, ___) => Container(color: Brand.fill),
                   ),
                 ),
-                // 비출 곳 밖은 살짝만 흐리게
-                Positioned.fill(child: CustomPaint(painter: _Dim(r))),
                 // 비춘 곳 테두리가 은은하게 깜빡임
                 Positioned.fromRect(
                   rect: r.inflate(4),
@@ -275,7 +273,6 @@ class _Shot extends StatelessWidget {
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(12),
                         border: Border.all(color: Brand.main.withValues(alpha: 0.5 + 0.5 * pulse.value), width: 2.5),
-                        boxShadow: [BoxShadow(color: Brand.main.withValues(alpha: 0.3 * pulse.value), blurRadius: 14)],
                       ),
                     ),
                   ),
@@ -312,22 +309,6 @@ class _Shot extends StatelessWidget {
       ),
     );
   }
-}
-
-class _Dim extends CustomPainter {
-  _Dim(this.hole);
-
-  final Rect hole;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final all = Path()..addRect(Offset.zero & size);
-    final cut = Path()..addRRect(RRect.fromRectAndRadius(hole.inflate(4), const Radius.circular(12)));
-    canvas.drawPath(Path.combine(PathOperation.difference, all, cut), Paint()..color = const Color(0x381A1F36));
-  }
-
-  @override
-  bool shouldRepaint(_Dim old) => old.hole != hole;
 }
 
 class _Arrow extends CustomPainter {

@@ -273,7 +273,44 @@ class _HomePageState extends State<HomePage> {
     setState(() => _loading = false);
     final url = _pendingUrl;
     _pendingUrl = null;
-    if (url != null) _openFind(url);
+    if (url != null) {
+      _openFind(url);
+    } else {
+      await _askStart(trip.id);
+    }
+  }
+
+  // 지도를 처음 만든 뒤 직접 해 볼지, 이용권과 앱부터 받을지 고르게 함
+  Future<void> _askStart(String mapId) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (prefs.getBool('start_asked') ?? false) return;
+    await prefs.setBool('start_asked', true);
+    if (!mounted) return;
+    Track.log('start_choice_view', screen: 'home', mapId: mapId);
+    final pick = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('어떻게 시작할까요?'),
+        content: const Text(
+          '예시 영상으로 장소를 직접 담아 볼 수 있어요.\n'
+          '바로 쓰고 싶다면 이메일을 남기고 3달 무료 이용권과 앱을 먼저 받아도 돼요.',
+          style: TextStyle(height: 1.6),
+        ),
+        actionsOverflowDirection: VerticalDirection.up,
+        actions: [
+          OutlinedButton(
+            onPressed: () => Navigator.pop(ctx, 'keep'),
+            child: const Text('이용권과 앱 받기'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, 'try'),
+            child: const Text('체험해 볼게요'),
+          ),
+        ],
+      ),
+    );
+    Track.log('start_choice', screen: 'home', mapId: mapId, value: pick ?? 'close');
+    if (pick == 'keep' && mounted) await showKeepUsing(context, from: 'start_choice');
   }
 
   Future<void> _setDepart() async {
@@ -971,13 +1008,15 @@ class _HomePageState extends State<HomePage> {
           ],
           for (final p in shown)
             Padding(
-              key: p == shown.first ? _firstCardKey : null,
               padding: const EdgeInsets.only(bottom: 10),
-              child: _PinCard(
-                pin: p,
-                onTap: () => _openDetail(p),
-                checkInDate: trip.checkInDate,
-                isNew: _isNew(p),
+              child: KeyedSubtree(
+                key: p == shown.first ? _firstCardKey : null,
+                child: _PinCard(
+                  pin: p,
+                  onTap: () => _openDetail(p),
+                  checkInDate: trip.checkInDate,
+                  isNew: _isNew(p),
+                ),
               ),
             ),
         ],
