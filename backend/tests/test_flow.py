@@ -7,7 +7,7 @@ os.environ["PINCHECK_DB"] = os.path.join(tempfile.mkdtemp(), "test.db")
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-from app import check, extract, main, places, sources, verify  # noqa: E402
+from app import check, db, extract, main, places, sources, verify  # noqa: E402
 
 FAKE_VIDEO = sources.VideoText(
     url="https://www.youtube.com/shorts/3aC9jRjOZSk",
@@ -88,7 +88,7 @@ def test_full_flow(monkeypatch):
     monkeypatch.setattr(extract, "find_missed", lambda text, found, youtube_id=None: [{"name": "스시로 고쿠라점"}])
     monkeypatch.setattr(places, "search_place", fake_search)
     monkeypatch.setattr(places, "get_place", fake_get_place)
-    monkeypatch.setattr(verify, "verify_reason", lambda pin, website: None)
+    monkeypatch.setattr(verify, "verify_reason", lambda pin, website, trip=None: None)
 
     c = TestClient(main.app)
     m = c.post("/maps", json={"name": "기타큐슈 같이 가자"}).json()
@@ -216,7 +216,7 @@ PIN = {"id": "x", "name": "카레혼포", "reasons": ["가을 한정 몽블랑"]
 def test_reason_ended_turns_open_shop_into_closed(monkeypatch):
     monkeypatch.setattr(places, "get_place", lambda pid: OPEN_SHOP)
     monkeypatch.setattr(verify, "page_text", lambda url: "가을 한정 몽블랑 판매는 11월 30일로 종료했습니다. " * 10)
-    monkeypatch.setattr(verify, "_ask", lambda pin, rule, search: {
+    monkeypatch.setattr(verify, "_ask", lambda pin, rule, search, trip=None: {
         "verdict": "끝남", "summary": "가을 한정 몽블랑 판매가 11월 30일에 끝났다", "quote": "11월 30일로 종료"})
     status, detail = check.check_pin(PIN)
     assert status == "종료"
@@ -227,7 +227,7 @@ def test_reason_ended_turns_open_shop_into_closed(monkeypatch):
 def test_reason_falls_back_to_search_without_page(monkeypatch):
     asked = []
 
-    def fake_ask(pin, rule, search):
+    def fake_ask(pin, rule, search, trip=None):
         asked.append(search)
         return {"verdict": "가능", "summary": "공식 SNS에 지금도 판매 중이라고 나온다", "source": "https://x.com/shop"}
 
@@ -301,3 +301,23 @@ def test_pin_keeps_todo_and_saver_ids(monkeypatch):
     assert pin["todo"] == "유자 시오라멘 먹기"
     assert (pin["city"], pin["town"]) == ("도쿄", "신주쿠")
     assert pin["saved_by"] == "지원" and pin["saved_by_ids"] == ["f00d"]
+
+
+def test_closed_days_in_trip():
+    from datetime import date
+    days = check.trip_days({"depart_on": "2026-12-09", "return_on": "2026-12-15"})
+    assert len(days) == 7
+    # 월요일(구글 기준 1)만 쉬는 가게
+    assert check.closed_days([0, 2, 3, 4, 5, 6], days) == ["12/14(월)"]
+    assert check.closed_days(None, days) == []
+    assert check.trip_days({}) == []
+    assert check._eun("12/14(월)") == "은" and check._eun("12/15(화)") == "는"
+
+
+def test_delete_pin():
+    c = TestClient(main.app)
+    m = c.post("/maps", json={"name": "지울 지도"}).json()
+    pin = db.add_pin(m["id"], {"name": "문 닫은 가게", "reasons": []}, "https://youtu.be/x")
+    assert c.delete(f"/maps/{m['id']}/pins/{pin['id']}").json() == {"deleted": True}
+    assert c.get(f"/maps/{m['id']}/pins").json() == []
+    assert c.delete(f"/maps/{m['id']}/pins/{pin['id']}").status_code == 404

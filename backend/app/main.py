@@ -118,6 +118,15 @@ def list_pins(map_id: str):
     return db.list_pins(map_id)
 
 
+# 폐업한 곳처럼 더 갈 일 없는 곳을 지도에서 뺌
+@app.delete("/maps/{map_id}/pins/{pin_id}")
+def delete_pin(map_id: str, pin_id: str):
+    _need_map(map_id)
+    if not db.delete_pin(map_id, pin_id):
+        raise HTTPException(404, "pin not found")
+    return {"deleted": True}
+
+
 @app.post("/maps/{map_id}/check")
 def run_check(map_id: str):
     _need_map(map_id)

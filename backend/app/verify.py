@@ -13,6 +13,7 @@ HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) PinCheck/1.0
 
 PROMPT = """너는 여행자가 저장해 둔 장소의 "가고 싶은 이유"가 오늘도 가능한지 확인한다.
 오늘: {today}
+여행 기간: {trip}
 장소: {name} ({area})
 저장한 날: {saved}
 거기서 할 일: {todo}
@@ -29,6 +30,7 @@ JSON 하나로만 답하라.
 - 기간이 지났거나 판매, 운영이 끝났다고 나오면 끝남.
 - 가격, 운영 시간, 장소, 내용이 바뀌었다고 나오면 바뀜.
 - 이유와 관련된 내용을 찾지 못하면 모름. 추측하지 마라.
+- 오늘 문을 여는지, 정기 휴무 요일은 따지지 마라. 그건 따로 확인한다. 메뉴, 행사, 기간이 여행 기간에도 유효한지만 본다.
 
 summary 쓰는 법:
 - 40자 안팎의 한 문장, "~요."로 끝나는 해요체로 쓴다.
@@ -51,7 +53,13 @@ def page_text(url: str) -> str:
     return " ".join(soup.get_text(" ").split())[:PAGE_LIMIT]
 
 
-def _ask(pin: dict, source_rule: str, search: bool) -> dict:
+def _trip_text(trip: dict | None) -> str:
+    if not trip or not trip.get("depart_on"):
+        return "모름"
+    return f"{trip['depart_on']} ~ {trip.get('return_on') or trip['depart_on']}"
+
+
+def _ask(pin: dict, source_rule: str, search: bool, trip: dict | None = None) -> dict:
     from google.genai import types
 
     prompt = PROMPT.format(
@@ -64,6 +72,7 @@ def _ask(pin: dict, source_rule: str, search: bool) -> dict:
         reasons=", ".join(pin.get("reasons") or []),
         period=pin.get("period") or "없음",
         source_rule=source_rule,
+        trip=_trip_text(trip),
     )
     if search:
         # 검색 도구를 쓸 때는 JSON 모드를 같이 못 쓰는 모델이 있어서 글로 받아서 꺼냄
@@ -104,7 +113,7 @@ def _first_source(resp) -> str | None:
         return None
 
 
-def verify_reason(pin: dict, website: str | None) -> dict | None:
+def verify_reason(pin: dict, website: str | None, trip: dict | None = None) -> dict | None:
     if not pin.get("reasons"):
         return None
     # 제출한 구조대로 홈페이지 글을 먼저 보고, 홈페이지가 없거나 답을 못 찾을 때만 검색
@@ -112,10 +121,10 @@ def verify_reason(pin: dict, website: str | None) -> dict | None:
         try:
             text = page_text(website)
             if len(text) >= 200:
-                result = _ask(pin, PAGE_RULE.format(text=text), search=False)
+                result = _ask(pin, PAGE_RULE.format(text=text), search=False, trip=trip)
                 if result.get("verdict") != "모름":
                     return {**result, "source": website, "method": "홈페이지"}
         except Exception:
             pass
-    result = _ask(pin, SEARCH_RULE, search=True)
+    result = _ask(pin, SEARCH_RULE, search=True, trip=trip)
     return {**result, "method": "검색"}

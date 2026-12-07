@@ -17,6 +17,7 @@ FIELDS = [
     "googleMapsUri",
     "websiteUri",
     "regularOpeningHours.weekdayDescriptions",
+    "regularOpeningHours.periods",
 ]
 
 
@@ -41,7 +42,16 @@ def _to_result(p: dict) -> dict:
         "maps_url": p.get("googleMapsUri"),
         "website": p.get("websiteUri"),
         "opening_hours": (p.get("regularOpeningHours") or {}).get("weekdayDescriptions"),
+        "open_days": _open_days(p),
     }
+
+
+def _open_days(p: dict) -> list[int] | None:
+    # 문을 여는 요일 (0=일요일 ~ 6=토요일). 영업시간 정보가 없으면 None
+    periods = (p.get("regularOpeningHours") or {}).get("periods")
+    if not periods:
+        return None
+    return sorted({(x.get("open") or {}).get("day") for x in periods if x.get("open")} - {None})
 
 
 CATEGORY_WORD = {"food": "맛집", "cafe": "카페", "bar": "이자카야", "shop": "가게"}

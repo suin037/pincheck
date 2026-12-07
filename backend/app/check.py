@@ -1,4 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
+from datetime import date, timedelta
 
 from . import db, places, verify
 
@@ -12,7 +13,38 @@ STATUS_MAP = {
 VERDICT_MAP = {"가능": "유효", "끝남": "종료", "바뀜": "변경"}
 
 
-def check_pin(pin: dict) -> tuple[str, dict]:
+WEEKDAY = "월화수목금토일"
+
+
+def trip_days(trip: dict | None) -> list[date]:
+    # 여행 기간의 날짜들. 돌아오는 날이 없으면 출발일 하루, 출발일도 없으면 빈 목록
+    try:
+        start = date.fromisoformat((trip or {}).get("depart_on") or "")
+    except ValueError:
+        return []
+    try:
+        end = date.fromisoformat((trip or {}).get("return_on") or "")
+    except ValueError:
+        end = start
+    if end < start or (end - start).days > 30:
+        end = start
+    return [start + timedelta(days=i) for i in range((end - start).days + 1)]
+
+
+def closed_days(open_days: list[int] | None, days: list[date]) -> list[str]:
+    # Places는 일요일이 0, 파이썬은 월요일이 0
+    if open_days is None:
+        return []
+    return [f"{d.month}/{d.day}({WEEKDAY[d.weekday()]})" for d in days if (d.weekday() + 1) % 7 not in open_days]
+
+
+def _eun(word: str) -> str:
+    # 받침이 있으면 "은", 없으면 "는"
+    last = word.rstrip(")")[-1]
+    return "은" if "가" <= last <= "힣" and (ord(last) - 0xAC00) % 28 else "는"
+
+
+def check_pin(pin: dict, trip: dict | None = None) -> tuple[str, dict]:
     saved = pin.get("place") or {}
     try:
         if saved.get("place_id"):
@@ -38,13 +70,24 @@ def check_pin(pin: dict) -> tuple[str, dict]:
         status = "변경"
         detail["reason"] = "저장할 때와 영업시간이 달라졌어요."
     if status == "유효":
-        status = _check_reason(pin, current, detail)
+        status = _check_reason(pin, current, detail, trip)
+    # 정기 휴무는 오늘이 아니라 여행 기간을 기준으로 알려 줌
+    days = trip_days(trip)
+    closed = closed_days(current.get("open_days"), days)
+    if closed:
+        detail["closed_days"] = closed
+        if status == "유효" and len(closed) == len(days):
+            status = "변경"
+            detail["reason"] = "여행 기간에는 쉬는 날이라 갈 수 없어요."
+        elif status == "유효":
+            note = f"여행 중 {', '.join(closed)}{_eun(closed[-1])} 쉬어요."
+            detail["reason"] = f"{detail.get('reason') or '지금 영업 중이에요.'} {note}"
     return status, detail
 
 
-def _check_reason(pin: dict, current: dict, detail: dict) -> str:
+def _check_reason(pin: dict, current: dict, detail: dict, trip: dict | None = None) -> str:
     try:
-        v = verify.verify_reason(pin, current.get("website"))
+        v = verify.verify_reason(pin, current.get("website"), trip)
     except Exception as e:
         v = {"verdict": "모름", "summary": "홈페이지를 확인하지 못했어요.", "error": str(e)[:100]}
     if not v:
@@ -68,9 +111,10 @@ def _check_reason(pin: dict, current: dict, detail: dict) -> str:
 
 def check_map(map_id: str) -> list[dict]:
     pins = db.list_pins(map_id)
+    trip = db.get_map(map_id)
     # 장소마다 홈페이지와 LLM을 거쳐서 몇 곳씩 동시에 확인
     with ThreadPoolExecutor(max_workers=4) as ex:
-        checked = list(ex.map(check_pin, pins))
+        checked = list(ex.map(lambda p: check_pin(p, trip), pins))
     results = []
     for pin, (status, detail) in zip(pins, checked):
         db.set_check(pin["id"], status, detail)

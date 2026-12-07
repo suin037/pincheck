@@ -194,6 +194,12 @@ def list_pins(map_id: str) -> list[dict]:
     return pins
 
 
+def delete_pin(map_id: str, pin_id: str) -> bool:
+    with conn() as c:
+        cur = c.execute("DELETE FROM pins WHERE id=? AND map_id=?", (pin_id, map_id))
+    return cur.rowcount > 0
+
+
 def set_member(map_id: str, member_id: str, name: str) -> None:
     with conn() as c:
         c.execute("INSERT INTO members (map_id, member_id, name) VALUES (?, ?, ?) "
