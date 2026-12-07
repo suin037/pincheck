@@ -58,7 +58,7 @@ class _HomePageState extends State<HomePage> {
   // 예시 링크를 복사한 뒤 + 버튼을 누르기 전까지 말풍선으로 안내
   String? _guideUrl;
   final _fabKey = GlobalKey();
-  // 처음 담은 뒤 둘러보기: 목록 올려 보기 → 카드 눌러 보기 → 지도 핀 눌러 보기 → 계속 쓰기 안내
+  // 처음 담은 뒤 둘러보기: 목록 → 카드 → 지도 핀 → 친구 초대 → 핀체크인 미리 해 보기 → 계속 쓰기 안내
   String? _tour;
   String _tourFrom = 'after_own';
   bool _sawCard = false;
@@ -67,6 +67,8 @@ class _HomePageState extends State<HomePage> {
   final _firstCardKey = GlobalKey();
   final _mapAnchorKey = GlobalKey();
   final _mapAreaKey = GlobalKey();
+  final _inviteKey = GlobalKey();
+  final _tryCheckKey = GlobalKey();
 
   void _tourTo(String? step) {
     if (step == _tour) return;
@@ -240,8 +242,9 @@ class _HomePageState extends State<HomePage> {
   Future<void> _copyInvite() async {
     if (_trip == null) return;
     await Clipboard.setData(ClipboardData(text: inviteLink(_trip!.id)));
-    Track.log('invite_copy', screen: 'home', mapId: _trip!.id);
+    Track.log('invite_copy', screen: 'home', mapId: _trip!.id, value: _tour == 'invite' ? 'tour' : null);
     _toast('초대 링크를 복사했어요. 같이 갈 친구에게 보내 주세요.');
+    if (_tour == 'invite') _tourTo('checkin');
   }
 
   Future<void> _joinMap() async {
@@ -445,10 +448,11 @@ class _HomePageState extends State<HomePage> {
       _sawPin = true;
     }
     if (_sawCard && _sawPin) {
-      _tourTo(null);
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setBool('keep_shown', true);
-      if (mounted) await showKeepUsing(context, from: _tourFrom);
+      // 카드와 핀을 다 봤으면 친구 초대로
+      if (_sheetCtl.isAttached) {
+        _sheetCtl.animateTo(_sheetStart, duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
+      }
+      _tourTo('invite');
     } else if (!_sawPin) {
       // 카드를 봤으면 목록을 내리고 지도 핀을 눌러 보게
       if (_sheetCtl.isAttached) {
@@ -469,6 +473,13 @@ class _HomePageState extends State<HomePage> {
     );
     await _loadPins();
     if (done == true) setState(() => _filter = null);
+    // 둘러보기 마지막(핀체크인 미리 해 보기)을 마치면 계속 쓰기 안내
+    if (_tour == 'checkin' && mounted) {
+      _tourTo(null);
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool('keep_shown', true);
+      if (mounted) await showKeepUsing(context, from: _tourFrom);
+    }
   }
 
   String _whenText(int left) => switch (left) {
@@ -625,6 +636,9 @@ class _HomePageState extends State<HomePage> {
           if ((_tour == 'sheet' || _tour == 'card') && _sheet > 0.6 && _pins.isNotEmpty)
             (_firstCardKey, '카드를 누르면 할 일과 영상 속 그 장면을 볼 수 있어요.'),
           if (_tour == 'pin' && _sheet <= 0.6) (_mapAnchorKey, '지도의 핀도 눌러 보세요.\n누가 왜 담았는지 바로 보여요.'),
+          if (_tour == 'invite') (_inviteKey, '친구를 초대해서 다음 여행을 같이 계획해 보세요.\n누르면 초대 링크가 복사돼요.'),
+          if (_tour == 'checkin' && _sheet <= 0.6)
+            (_tryCheckKey, '출발 전날 하는 핀체크인을 지금 미리 해 보세요.\n담은 곳이 아직 그대로인지 확인해요.'),
         ],
         child: Stack(
         children: [
@@ -762,6 +776,7 @@ class _HomePageState extends State<HomePage> {
               ),
             ),
             IconButton.outlined(
+              key: _inviteKey,
               tooltip: '친구 초대',
               style: IconButton.styleFrom(side: const BorderSide(color: Brand.line), foregroundColor: Brand.main),
               onPressed: _copyInvite,
@@ -971,7 +986,31 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
+  // 둘러보기 중 핀체크인을 출발일과 상관없이 미리 해 보는 카드
+  Widget _tryCheckCard() {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(color: Brand.main, borderRadius: BorderRadius.circular(16)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('PIN CHECK-IN', style: TextStyle(color: Colors.white70, fontSize: 12, letterSpacing: 1)),
+          const SizedBox(height: 2),
+          const Text('핀체크인 미리 해 보기',
+              style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w700)),
+          const SizedBox(height: 12),
+          SizedBox(
+            key: _tryCheckKey,
+            width: double.infinity,
+            child: FilledButton(onPressed: _checkIn, child: const Text('지금 핀체크인하고 도장 받기')),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _tripCard(TripMap trip, List<Pin> checked) {
+    if (_tour == 'checkin') return _tryCheckCard();
     // 출발일이 없으면 핀체크인 날을 정할 수 없어서 결과가 있어도 먼저 물어봄
     if (trip.departOn == null) {
       return Column(
