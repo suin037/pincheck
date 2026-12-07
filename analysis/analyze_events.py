@@ -29,6 +29,7 @@ def main():
     ap.add_argument("--exclude", default="", help="뺄 기기 id(쉼표로 구분): 본인, 테스트 기기")
     ap.add_argument("--since", default="", help="이 시각 이후 기록만 (예: 2026-12-07 00:00:00)")
     ap.add_argument("--p0", type=float, default=0.30)
+    ap.add_argument("--change-at", default="", help="시작 선택지를 배포한 시각 (예: 2026-12-07 21:30:00)")
     args = ap.parse_args()
     skip = {x.strip() for x in args.exclude.split(",") if x.strip()}
 
@@ -40,12 +41,15 @@ def main():
                 continue
             rows.append(r)
 
-    users = defaultdict(lambda: {"utm": "", "device": "", "events": Counter(), "own": False, "invited": False})
+    users = defaultdict(lambda: {"utm": "", "device": "", "events": Counter(), "own": False, "invited": False, "choice": "", "first": ""})
     for r in rows:
         u = users[r["id"]]
         u["utm"] = u["utm"] or r.get("utm", "")
         u["device"] = u["device"] or r.get("device", "")
         u["events"][r["event"]] += 1
+        u["first"] = u["first"] or r["time_stamp"]
+        if r["event"] == "start_choice":
+            u["choice"] = r.get("value", "")
         if r["event"] == "saved" and r.get("value", "").endswith("own"):
             u["own"] = True
         # 친구가 보낸 초대 링크(?map=)로 처음 들어온 사람
@@ -76,6 +80,22 @@ def main():
         for ev, name in [("onboard_done", "온보딩 끝까지"), ("onboard_skip", "온보딩 건너뜀"), ("keep_view", "계속 쓰기 안내 봄"),
                          ("apk_click", "앱 받기 누름"), ("home_screen_tip", "홈 화면 추가 안내 누름"), ("signup", "이용권 이메일 남김")]:
             print(f"  {name:16s} {sum(1 for u in opened.values() if u['events'][ev])}명")
+
+        # 12/7 저녁에 추가한 '직접 해 보기 / 이용권과 앱 받기' 선택지. 추가 전후로 나눠서 봄
+        if any(u["events"]["start_choice_view"] for u in opened.values()):
+            print("\n[시작 선택지 (12/7 저녁 추가, 참고용)] 선택 → 성공/사용자")
+            ch = defaultdict(lambda: [0, 0])
+            for u in opened.values():
+                if u["events"]["start_choice_view"]:
+                    ch[u["choice"] or "(기록 없음)"][0] += 1
+                    ch[u["choice"] or "(기록 없음)"][1] += int(u["events"]["saved"] > 0)
+            for c, (cn, ck) in sorted(ch.items()):
+                print(f"  {c:12s} {ck}/{cn}")
+            if args.change_at:
+                for label, grp in [("추가 전", [u for u in opened.values() if u["first"] < args.change_at]),
+                                   ("추가 후", [u for u in opened.values() if u["first"] >= args.change_at])]:
+                    g = sum(1 for u in grp if u["events"]["saved"])
+                    print(f"  {label} 처음 들어온 사람 성공 {g}/{len(grp)}")
 
         print("\n[채널별] 성공/사용자")
         by = defaultdict(lambda: [0, 0])
