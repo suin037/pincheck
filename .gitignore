@@ -21,3 +21,6 @@ app/.flutter-plugins*
 app/android/local.properties
 app/android/key.properties
 app/android/build/
+
+# 분석용 데이터 (시트에서 받은 CSV, 분석 결과)
+*.csv
