@@ -289,6 +289,51 @@ class _HomePageState extends State<HomePage> {
     _loadTrips();
   }
 
+  // 위쪽 탭에서 여행 기간 바꾸기. 핀체크인 결과가 있으면 새 기간으로 다시 하도록 안내
+  Future<void> _editPeriod() async {
+    final trip = _trip;
+    if (trip == null) return;
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final start = trip.departOn != null && !trip.departOn!.isBefore(today) ? trip.departOn! : today.add(const Duration(days: 7));
+    final end = trip.returnOn != null && !trip.returnOn!.isBefore(start) ? trip.returnOn! : start;
+    final picked = await showDateRangePicker(
+      context: context,
+      initialDateRange: DateTimeRange(start: start, end: end),
+      firstDate: today,
+      lastDate: DateTime(now.year + 2),
+      helpText: '여행 기간',
+    );
+    if (picked == null || !mounted) return;
+    String? day(DateTime? d) => d == null ? null : isoDate(d);
+    if (isoDate(picked.start) == day(trip.departOn) && isoDate(picked.end) == day(trip.returnOn)) return;
+    final fields = <String, dynamic>{'depart_on': isoDate(picked.start), 'return_on': isoDate(picked.end)};
+    // 직접 정한 핀체크인 날이 새 출발일 이후가 되면 기본값(하루 전)으로 되돌림
+    if (trip.checkOn != null && !trip.checkOn!.isBefore(picked.start)) fields['check_on'] = null;
+    final m = await _api.editMap(trip.id, fields);
+    Track.log('period_change', screen: 'home', mapId: trip.id, value: '${isoDate(picked.start)}~${isoDate(picked.end)}');
+    if (!mounted) return;
+    setState(() => _trip = TripMap.fromJson(m));
+    _loadTrips();
+    if (!_pins.any((p) => p.verdict != Verdict.unchecked)) {
+      _toast('여행 기간을 바꿨어요.');
+      return;
+    }
+    final again = await showDialog<bool>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('여행 기간이 바뀌었어요.'),
+        content: const Text('지금 보이는 핀체크인 결과는 이전 기간 기준이에요. 새 기간으로 다시 확인할까요?'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('나중에')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('다시 핀체크인')),
+        ],
+      ),
+    );
+    Track.log('period_recheck', screen: 'home', mapId: trip.id, value: again == true ? 'yes' : 'later');
+    if (again == true && mounted) _checkIn();
+  }
+
   Future<void> _setCheckIn() async {
     final trip = _trip;
     final depart = trip?.departOn;
@@ -383,7 +428,16 @@ class _HomePageState extends State<HomePage> {
   Future<void> _openDetail(Pin p, [String from = 'card']) async {
     Track.log('detail_open', screen: 'home', mapId: _trip?.id, value: from);
     setState(() => _bubble = null);
-    await Navigator.push(context, MaterialPageRoute(builder: (_) => DetailPage(pin: p, trip: _trip)));
+    final removed = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => DetailPage(pin: p, trip: _trip, onRemove: () => _api.deletePin(_trip!.id, p.id)),
+      ),
+    );
+    if (removed == true && mounted) {
+      _toast('${p.name}을(를) 지도에서 뺐어요.');
+      await _loadPins();
+    }
     if (_tour == null || !mounted) return;
     if (from == 'card') {
       _sawCard = true;
@@ -687,7 +741,22 @@ class _HomePageState extends State<HomePage> {
                         const Icon(Icons.expand_more_rounded, color: Brand.sub, size: 20),
                       ],
                     ),
-                    Text(trip.period, style: const TextStyle(color: Brand.sub, fontSize: 12)),
+                    // 기간을 누르면 여행 기간을 바꿀 수 있음
+                    GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: _editPeriod,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Flexible(
+                            child: Text(trip.period,
+                                overflow: TextOverflow.ellipsis, style: const TextStyle(color: Brand.sub, fontSize: 12)),
+                          ),
+                          const SizedBox(width: 4),
+                          const Icon(Icons.edit_calendar_rounded, color: Brand.main, size: 14),
+                        ],
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -1289,8 +1358,8 @@ class _PinCard extends StatelessWidget {
               ],
               if (checked && cardNote(p.checkStatus) != null) ...[
                 const SizedBox(height: 10),
-                // 할 일까지 확인된 곳은 "지금 영업 중이고, ~도 할 수 있어요."를 그대로 보여 줌
-                Text((p.checkNote ?? '').startsWith('지금 영업 중이고') ? p.checkNote! : cardNote(p.checkStatus)!,
+                // 영업 중인 곳은 할 일 확인·여행 중 쉬는 날까지 담긴 문장을 그대로 보여 줌
+                Text((p.checkNote ?? '').startsWith('지금 영업 중') ? p.checkNote! : cardNote(p.checkStatus)!,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(color: verdictColors[p.verdict], fontSize: 13, fontWeight: FontWeight.w600)),

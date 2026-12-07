@@ -120,6 +120,10 @@ class Api {
     return List<dynamic>.from(await _get('/maps/$mapId/pins'));
   }
 
+  Future<void> deletePin(String mapId, String pinId) async {
+    _decode(await _client.delete(_uri('/maps/$mapId/pins/$pinId'), headers: _headers));
+  }
+
   Future<List<dynamic>> runCheck(String mapId) async {
     return List<dynamic>.from(await _post('/maps/$mapId/check'));
   }

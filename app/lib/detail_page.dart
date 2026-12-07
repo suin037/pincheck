@@ -9,10 +9,36 @@ import 'track.dart';
 
 // 장소 하나를 눌렀을 때: 누가 왜 담았는지, 원본 영상, 핀체크인 결과
 class DetailPage extends StatelessWidget {
-  const DetailPage({super.key, required this.pin, this.trip});
+  const DetailPage({super.key, required this.pin, this.trip, this.onRemove});
 
   final Pin pin;
   final TripMap? trip;
+  // 지도에서 빼기 (폐업한 곳 등). 성공하면 true로 닫힘
+  final Future<void> Function()? onRemove;
+
+  Future<void> _remove(BuildContext context) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('지도에서 뺄까요?'),
+        content: Text('${pin.name}을(를) 이 여행 지도에서 빼요. 같이 쓰는 친구 지도에서도 빠져요.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('취소')),
+          TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('빼기')),
+        ],
+      ),
+    );
+    if (ok != true || !context.mounted) return;
+    try {
+      await onRemove!();
+      Track.log('pin_remove', screen: 'detail', value: pin.checkStatus ?? 'unchecked');
+      if (context.mounted) Navigator.pop(context, true);
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('빼지 못했어요. 잠시 뒤 다시 해 주세요.')));
+      }
+    }
+  }
 
   Future<void> _open(String url) => launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
 
@@ -99,6 +125,27 @@ class DetailPage extends StatelessWidget {
                       _open(p.mapsUrl!);
                     },
                   ),
+                ],
+                if (onRemove != null) ...[
+                  const SizedBox(height: 20),
+                  // 갈 수 없게 된 곳은 눈에 띄게, 나머지는 작게
+                  p.verdict == Verdict.issue
+                      ? OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: const Color(0xFFC62828),
+                            side: const BorderSide(color: Color(0xFFC62828)),
+                            minimumSize: const Size(double.infinity, 50),
+                          ),
+                          onPressed: () => _remove(context),
+                          icon: const Icon(Icons.delete_outline_rounded),
+                          label: const Text('갈 수 없는 곳이니 지도에서 빼기'),
+                        )
+                      : Center(
+                          child: TextButton(
+                            onPressed: () => _remove(context),
+                            child: const Text('이 곳 지도에서 빼기', style: TextStyle(color: Brand.sub)),
+                          ),
+                        ),
                 ],
               ],
             ),
