@@ -37,7 +37,7 @@ pincheck/
 | `GEMINI_API_KEY` | `backend/.env` | 영상에서 가게와 이유 추출, 홈페이지 대조 |
 | `GOOGLE_MAPS_API_KEY` | `backend/.env` | 가게 위치, 영업 상태, 영업 요일 (Places API) |
 | `MAPS_WEB_KEY` | 웹 실행 명령의 `--dart-define=MAPS_KEY=` | 웹에서 지도 그리기 |
-| `MAPS_ANDROID_KEY` | `app/android/local.properties`의 `MAPS_API_KEY=` | 안드로이드 APK에서 지도 그리기 (3장) |
+| `MAPS_ANDROID_KEY` | `app/android/local.properties` 맨 아래에 `MAPS_API_KEY=값` 한 줄 추가 | 안드로이드 앱에서 지도 그리기 (3장) |
 
 `backend/.env.example`에 네 키의 자리가 모두 있다. 서버는 앞의 두 키만 읽고, 웹 지도 키는 웹 실행 명령에, 안드로이드 지도 키는 APK를 만들 때 옮겨 넣는다.
 
@@ -79,7 +79,7 @@ GOOGLE_MAPS_API_KEY=여기에_GOOGLE_MAPS_API_KEY
 ```bash
 python -m uvicorn app.main:app --reload
 ```
-`Application startup complete`가 나오면 성공. http://127.0.0.1:8000/docs 에서 API 목록이 보인다.
+`Application startup complete`가 나오면 성공. http://127.0.0.1:8000/docs 에서 FastAPI가 만들어 주는 API 목록을 볼 수 있다.
 
 ### 3) 앱 켜기 (터미널 2, 웹)
 새 터미널을 열고 clone한 `pincheck` 폴더로 이동한 뒤 (Windows, macOS 같음):
@@ -118,10 +118,22 @@ flutter test
 
 위 1장의 APK는 아래 방법으로 만든 것이다. 2장의 준비물에 Android SDK(Android Studio)가 더 필요하다 (`flutter doctor`의 Android toolchain 항목).
 
-1. `app/android/local.properties` 맨 아래에 안드로이드 지도 키를 넣는다 (파일은 `flutter pub get` 뒤에 생긴다).
+1. `app/android/local.properties` 파일을 연다 (2장의 `flutter pub get` 뒤에 생긴다). `app` 폴더에서:
+
+   **Windows**
+   ```powershell
+   notepad android\local.properties
+   ```
+   **macOS**
+   ```bash
+   open -e android/local.properties
+   ```
+   이미 있는 줄(`sdk.dir`, `flutter.sdk` 등)은 그대로 두고, **맨 아래에 한 줄을 추가**해 저장한다. 이 줄이 없으면 앱 지도가 빈 화면으로 나온다.
    ```
    MAPS_API_KEY=여기에_MAPS_ANDROID_KEY
    ```
+   이름은 `MAPS_API_KEY`이고, 값에는 웹 키가 아닌 **`MAPS_ANDROID_KEY`**를 넣는다.
+   이미 실행 중이었다면 키를 넣은 뒤 앱을 다시 빌드해야 반영된다 (`flutter run`을 끄고 다시 실행).
 2. `app` 폴더에서 APK를 만든다. 배포본은 `API_URL`에 배포 서버 주소를 넣어 만들었다.
    ```bash
    flutter build apk --release --dart-define=API_URL=서버주소
