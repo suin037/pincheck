@@ -58,11 +58,11 @@ const _steps = [
   ),
   (
     image: 'assets/onboarding/ob7.png',
-    spot: Rect.fromLTWH(0.057, 0.483, 0.887, 0.175),
+    spot: Rect.fromLTWH(0.057, 0.47, 0.887, 0.198),
     step: '장면·지도 바로가기',
     title: '그 장면도, 길 찾기도\n한 번에 열어요.',
     body: '담은 곳을 누르면 영상 속 그 장면부터 다시 보고, 구글 지도로 바로 갈 수 있어요.',
-    tip: '영상 그 장면부터 보기 · 구글 지도로 열기',
+    tip: '영상 0:12부터 보기 · 구글 지도로 열기',
   ),
   (
     image: 'assets/onboarding/ob5.png',
