@@ -4,7 +4,9 @@
     <application
         android:label="PinCheck"
         android:name="${applicationName}"
-        android:icon="@mipmap/ic_launcher">
+        android:icon="@mipmap/ic_launcher"
+        android:usesCleartextTraffic="true">
+        <!-- 직접 실행할 때 내 컴퓨터 서버(http://10.0.2.2:8000 등)에 붙을 수 있게 http 허용. 배포 서버는 https -->
         <!-- 지도 키는 android/local.properties의 MAPS_API_KEY에서 넣음 -->
         <meta-data
             android:name="com.google.android.geo.API_KEY"

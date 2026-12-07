@@ -40,7 +40,7 @@ def main():
                 continue
             rows.append(r)
 
-    users = defaultdict(lambda: {"utm": "", "device": "", "events": Counter(), "own": False})
+    users = defaultdict(lambda: {"utm": "", "device": "", "events": Counter(), "own": False, "invited": False})
     for r in rows:
         u = users[r["id"]]
         u["utm"] = u["utm"] or r.get("utm", "")
@@ -48,8 +48,13 @@ def main():
         u["events"][r["event"]] += 1
         if r["event"] == "saved" and r.get("value", "").endswith("own"):
             u["own"] = True
+        # 친구가 보낸 초대 링크(?map=)로 처음 들어온 사람
+        if r["event"] == "open" and r.get("value") == "invited":
+            u["invited"] = True
 
+    # 주 검정은 들어온 사람 전부(홍보 링크·직접·친구 초대). 초대로 온 사람 수는 아래에서 따로 보여 주기만 함
     opened = {i: u for i, u in users.items() if u["events"]["open"]}
+    invited = {i: u for i, u in opened.items() if u["invited"] and not u["utm"]}
     n = len(opened)
     k = sum(1 for u in opened.values() if u["events"]["saved"])
 
@@ -75,7 +80,7 @@ def main():
         print("\n[채널별] 성공/사용자")
         by = defaultdict(lambda: [0, 0])
         for u in opened.values():
-            key = u["utm"] or "(없음)"
+            key = u["utm"] or ("(초대)" if u["invited"] else "(직접)")
             by[key][0] += 1
             by[key][1] += int(u["events"]["saved"] > 0)
         for ch, (cn, ck) in sorted(by.items()):
@@ -88,6 +93,11 @@ def main():
             dev[u["device"] or "(없음)"][1] += int(u["events"]["saved"] > 0)
         for d, (cn, ck) in sorted(dev.items()):
             print(f"  {d:12s} {ck}/{cn}")
+
+    print("\n[친구 초대 (주 검정에 포함, 참고용)]")
+    inviters = sum(1 for u in opened.values() if u["events"]["invite_copy"])
+    ki = sum(1 for u in invited.values() if u["events"]["saved"])
+    print(f"  초대 링크를 복사한 사람 {inviters}명 → 초대로 들어온 사람 {len(invited)}명, 그중 직접 담은 사람 {ki}명")
 
     print("\n[행동별 횟수]")
     for ev, c in Counter(r["event"] for r in rows).most_common():
