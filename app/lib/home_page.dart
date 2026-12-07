@@ -222,7 +222,7 @@ class _HomePageState extends State<HomePage> {
 
   // 같이 쓰는 지도에서 누가 담았는지 보이게 이름을 한 번 받아 둠
   Future<void> _askNickname() async {
-    final name = await _askText('지도에 보일 내 이름', '예: 수인', initial: _nickname);
+    final name = await _askText('지도에 보일 내 이름', '예: 홍길동', initial: _nickname);
     if (name == null || name.isEmpty) return;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('nickname', name);

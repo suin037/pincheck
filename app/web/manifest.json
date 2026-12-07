@@ -1,11 +1,11 @@
 {
-    "name": "pincheck",
-    "short_name": "pincheck",
+    "name": "PinCheck",
+    "short_name": "PinCheck",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#FFFFFF",
     "theme_color": "#0047AB",
-    "description": "A new Flutter project.",
+    "description": "여행 영상 속 가게를 링크 하나로 지도에 담고, 출발 전 핀체크인으로 아직 그대로인지 확인해요.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

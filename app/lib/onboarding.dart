@@ -54,7 +54,7 @@ const _steps = [
     step: '친구와 같이',
     title: '친구가 담으면\n지도 위에 바로 떠요.',
     body: '초대 링크 하나로 같은 지도를 써요. 누가 어떤 이유로 담았는지 한눈에 보여요.',
-    tip: '지원님이 담은 곳과 그 이유',
+    tip: '친구가 담은 곳과 그 이유',
   ),
   (
     image: 'assets/onboarding/ob7.png',
