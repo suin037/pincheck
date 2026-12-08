@@ -1437,7 +1437,7 @@ class _PinCard extends StatelessWidget {
               if (checked && cardNote(p.checkStatus) != null) ...[
                 const SizedBox(height: 10),
                 // 영업 중인 곳은 할 일 확인·여행 중 쉬는 날까지 담긴 문장을 그대로 보여 줌
-                Text((p.checkNote ?? '').startsWith('지금 영업 중') ? p.checkNote! : cardNote(p.checkStatus)!,
+                Text(p.checkNote ?? cardNote(p.checkStatus)!,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(color: verdictColors[p.verdict], fontSize: 13, fontWeight: FontWeight.w600)),
