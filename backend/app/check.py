@@ -31,11 +31,22 @@ def trip_days(trip: dict | None) -> list[date]:
     return [start + timedelta(days=i) for i in range((end - start).days + 1)]
 
 
-def closed_days(open_days: list[int] | None, days: list[date]) -> list[str]:
+def closed_days(open_days: list[int] | None, days: list[date], open_dates: list[str] | None = None,
+                today: date | None = None) -> list[str]:
+    # 앞으로 7일 안의 날짜는 실제 영업 날짜(특별 휴무 포함)로, 그 뒤는 정기 영업 요일로 봄
     # Places는 일요일이 0, 파이썬은 월요일이 0
-    if open_days is None:
-        return []
-    return [f"{d.month}/{d.day}({WEEKDAY[d.weekday()]})" for d in days if (d.weekday() + 1) % 7 not in open_days]
+    today = today or date.today()
+    out = []
+    for d in days:
+        if open_dates is not None and today <= d < today + timedelta(days=7):
+            closed = d.isoformat() not in open_dates
+        elif open_days is not None:
+            closed = (d.weekday() + 1) % 7 not in open_days
+        else:
+            closed = False
+        if closed:
+            out.append(f"{d.month}/{d.day}({WEEKDAY[d.weekday()]})")
+    return out
 
 
 def _eun(word: str) -> str:
@@ -73,7 +84,7 @@ def check_pin(pin: dict, trip: dict | None = None) -> tuple[str, dict]:
         status = _check_reason(pin, current, detail, trip)
     # 정기 휴무는 오늘이 아니라 여행 기간을 기준으로 알려 줌
     days = trip_days(trip)
-    closed = closed_days(current.get("open_days"), days)
+    closed = closed_days(current.get("open_days"), days, current.get("open_dates"))
     if closed:
         detail["closed_days"] = closed
         if status == "유효" and len(closed) == len(days):

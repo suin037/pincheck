@@ -18,6 +18,7 @@ FIELDS = [
     "websiteUri",
     "regularOpeningHours.weekdayDescriptions",
     "regularOpeningHours.periods",
+    "currentOpeningHours.periods",
 ]
 
 
@@ -43,6 +44,7 @@ def _to_result(p: dict) -> dict:
         "website": p.get("websiteUri"),
         "opening_hours": (p.get("regularOpeningHours") or {}).get("weekdayDescriptions"),
         "open_days": _open_days(p),
+        "open_dates": _open_dates(p),
     }
 
 
@@ -52,6 +54,19 @@ def _open_days(p: dict) -> list[int] | None:
     if not periods:
         return None
     return sorted({(x.get("open") or {}).get("day") for x in periods if x.get("open")} - {None})
+
+
+def _open_dates(p: dict) -> list[str] | None:
+    # 앞으로 7일 동안 실제로 문을 여는 날짜. 특별 휴무, 임시 휴업이 반영됨
+    periods = (p.get("currentOpeningHours") or {}).get("periods")
+    if not periods:
+        return None
+    out = set()
+    for x in periods:
+        d = (x.get("open") or {}).get("date")
+        if d and d.get("year"):
+            out.add(f"{d['year']:04d}-{d['month']:02d}-{d['day']:02d}")
+    return sorted(out) or None
 
 
 CATEGORY_WORD = {"food": "맛집", "cafe": "카페", "bar": "이자카야", "shop": "가게"}

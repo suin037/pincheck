@@ -1,3 +1,4 @@
+from datetime import date
 # 외부 API 없이 전체 흐름 확인 (유튜브, Gemini, Places는 가짜 응답)
 # 자막은 기타큐슈 쇼츠(3aC9jRjOZSk)에서 실제로 받은 일부
 import os
@@ -321,3 +322,15 @@ def test_delete_pin():
     assert c.delete(f"/maps/{m['id']}/pins/{pin['id']}").json() == {"deleted": True}
     assert c.get(f"/maps/{m['id']}/pins").json() == []
     assert c.delete(f"/maps/{m['id']}/pins/{pin['id']}").status_code == 404
+
+
+def test_closed_days_special_day():
+    # 토요일은 원래 여는 날이지만 이번 주만 특별 휴무
+    days = check.trip_days({"depart_on": "2026-12-12", "return_on": "2026-12-15"})
+    regular = [0, 1, 3, 4, 5, 6]  # 화요일 정기 휴무
+    this_week = ["2026-12-09", "2026-12-10", "2026-12-11", "2026-12-13", "2026-12-14"]
+    got = check.closed_days(regular, days, this_week, today=date(2026, 12, 8))
+    assert got == ["12/12(토)", "12/15(화)"]
+    # 7일이 지난 날짜는 정기 요일로
+    later = check.trip_days({"depart_on": "2026-12-19", "return_on": "2026-12-22"})
+    assert check.closed_days(regular, later, this_week, today=date(2026, 12, 8)) == ["12/22(화)"]
