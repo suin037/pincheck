@@ -9,8 +9,7 @@
 ```
 pincheck/
 ├─ backend/    FastAPI 서버 (영상 분석, 핀 저장, 핀체크인)
-├─ app/        Flutter 앱 (웹 + 안드로이드)
-└─ analysis/   행동 기록(구글 시트) 분석
+└─ app/        Flutter 앱 (웹 + 안드로이드)
 ```
 
 ---
