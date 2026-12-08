@@ -101,6 +101,9 @@ def _check_reason(pin: dict, current: dict, detail: dict, trip: dict | None = No
         if verdict == "가능":
             # 할 일까지 확인된 곳만 "무엇도 할 수 있다"고 알려 줌. 근거 문장은 reason_check에 남김
             detail["reason"] = f"지금 영업 중이고, '{todo}'도 할 수 있어요." if todo else v.get("summary")
+            # 여행 기간 중 하루만 안 되는 경우는 정기 휴무처럼 갈 수 있음으로 두고 그날만 알려 줌
+            if v.get("some_days"):
+                detail["reason"] = f"{detail['reason']} {verify.korean_summary(v['some_days'])}"
         else:
             detail["reason"] = v.get("summary")
         return VERDICT_MAP[verdict]
