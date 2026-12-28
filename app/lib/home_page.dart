@@ -141,7 +141,12 @@ class _HomePageState extends State<HomePage> {
       final hadTrip = _trip != null;
       if (!hadTrip) {
         final id = await Trips.current();
-        if (id != null) await _openTrip(id);
+        if (id != null) {
+          await _openTrip(id);
+          _toast('계정에 저장된 여행 지도를 불러왔어요.');
+        } else {
+          _toast('로그인했어요. 아직 저장된 지도가 없어서, 새 여행 지도를 만들어 주세요.');
+        }
       } else {
         await _loadTrips();
         await _loadPins();
@@ -1338,6 +1343,24 @@ class _HomePageState extends State<HomePage> {
                     width: double.infinity,
                     child: OutlinedButton(onPressed: _joinMap, child: const Text('친구에게 받은 초대로 들어가기')),
                   ),
+                  // 다른 기기에서 쓰던 사람은 여행 정보를 다시 적지 않고 바로 불러옴. 로그인한 뒤에는 숨김
+                  if (Account.user == null) ...[
+                  const SizedBox(height: 6),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      TextButton(
+                        onPressed: () => showLogin(context, from: 'start'),
+                        child: const Text('로그인'),
+                      ),
+                      const Text('·', style: TextStyle(color: Brand.sub)),
+                      TextButton(
+                        onPressed: () => showLogin(context, from: 'start', signUp: true),
+                        child: const Text('회원가입'),
+                      ),
+                    ],
+                  ),
+                  ],
                 ],
               ),
             ),

@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'account.dart';
@@ -6,25 +5,26 @@ import 'api.dart';
 import 'theme.dart';
 import 'track.dart';
 
-// 로그인 시트: 카카오, 구글, 이메일. 로그인하면 true
-Future<bool> showLogin(BuildContext context, {required String from}) async {
+// 로그인 시트: 카카오, 구글, 이메일. 로그인하면 true. signUp이면 가입 화면으로 염
+Future<bool> showLogin(BuildContext context, {required String from, bool signUp = false}) async {
   if (Account.user != null) return true;
-  Track.log('login_view', screen: 'login', value: from);
+  Track.log('login_view', screen: 'login', value: signUp ? '$from/signup' : from);
   final ok = await showModalBottomSheet<bool>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
     backgroundColor: Colors.white,
     shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-    builder: (_) => _LoginSheet(from: from),
+    builder: (_) => _LoginSheet(from: from, signUp: signUp),
   );
   return ok ?? false;
 }
 
 class _LoginSheet extends StatefulWidget {
-  const _LoginSheet({required this.from});
+  const _LoginSheet({required this.from, this.signUp = false});
 
   final String from;
+  final bool signUp;
 
   @override
   State<_LoginSheet> createState() => _LoginSheetState();
@@ -34,8 +34,9 @@ class _LoginSheetState extends State<_LoginSheet> {
   final _api = Api();
   final _mail = TextEditingController();
   final _pw = TextEditingController();
-  bool _email = false;
-  bool _signUp = false;
+  bool get _start => widget.from == 'start';
+  late bool _email = widget.signUp;
+  late bool _signUp = widget.signUp;
   bool _busy = false;
   String? _error;
   String? _notice;
@@ -115,10 +116,15 @@ class _LoginSheetState extends State<_LoginSheet> {
               ),
             ),
             const SizedBox(height: 16),
-            const Text('내 지도 저장하기', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
+            // 첫 화면에서 열었을 때와 지도를 담은 뒤 열었을 때 문구를 나눔
+            Text(_start ? 'PinCheck 시작하기' : '내 지도 저장하기',
+                style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
             const SizedBox(height: 4),
-            const Text('로그인하면 다른 폰이나 컴퓨터에서도 이 지도를 그대로 열 수 있어요. 친구 지도에는 내 이름으로 담겨요.',
-                style: TextStyle(color: Brand.sub, height: 1.5)),
+            Text(
+                _start
+                    ? '로그인하면 다른 기기에서 담은 지도도 그대로 불러와요.'
+                    : '로그인하면 담은 곳이 계정에 저장돼서, 다른 폰이나 컴퓨터에서도 그대로 열 수 있어요.',
+                style: const TextStyle(color: Brand.sub, height: 1.5)),
             const SizedBox(height: 18),
             _Button(
               label: '카카오로 계속하기',
@@ -201,9 +207,6 @@ class _LoginSheetState extends State<_LoginSheet> {
               onPressed: _busy ? null : () => Navigator.pop(context, false),
               child: const Text('나중에 할게요', style: TextStyle(color: Brand.sub)),
             ),
-            if (kIsWeb)
-              const Text('카카오로 계속하면 카카오 로그인 화면으로 갔다가 돌아와요.',
-                  textAlign: TextAlign.center, style: TextStyle(color: Brand.sub, fontSize: 12)),
           ],
         ),
       ),
