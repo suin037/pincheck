@@ -1,10 +1,12 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'theme.dart';
 import 'track.dart';
 
-// 처음 들어온 사람에게 한 번만, 실제 화면 캡처로 처음부터 끝까지의 흐름을 보여 줌
+// 처음 들어온 사람에게 한 번만, 핵심 기능 세 가지를 실제 화면 캡처로 보여 줌
 class Onboarding extends StatefulWidget {
   const Onboarding({super.key, required this.onDone});
 
@@ -14,72 +16,43 @@ class Onboarding extends StatefulWidget {
   State<Onboarding> createState() => _OnboardingState();
 }
 
-// spot: 캡처 안에서 비출 곳 (왼쪽, 위, 너비, 높이를 0~1 비율로)
+// spot: 캡처 안에서 비출 곳 (왼쪽, 위, 너비, 높이를 0~1 비율로), radius: 캡처(가로 720) 기준 모서리 둥글기
 const _steps = [
   (
-    image: 'assets/onboarding/ob0.png',
-    spot: Rect.fromLTWH(0.057, 0.189, 0.884, 0.413),
-    step: '여행 지도 만들기',
-    title: '어디로 떠나는지\n알려 주세요.',
-    body: '도시와 출발일을 넣으면 여행 지도가 만들어져요.',
-    tip: '도시와 출발일만 넣으면 돼요.',
-  ),
-  (
-    image: 'assets/onboarding/ob1.png',
-    spot: Rect.fromLTWH(0.05, 0.80, 0.90, 0.056),
-    step: '링크 복사',
-    title: '가고 싶은 곳이 나온\n영상 링크를 복사해요.',
-    body: '유튜브·인스타에서 공유 → 링크 복사를 눌러요.',
-    tip: '여기를 눌러 링크를 복사해요.',
-  ),
-  (
-    image: 'assets/onboarding/ob2.png',
-    spot: Rect.fromLTWH(0.045, 0.241, 0.91, 0.138),
-    step: '붙여넣기',
-    title: 'PinCheck에 붙여넣고\n가게 찾기를 눌러요.',
-    body: '지도 화면의 + 버튼을 누르면 링크를 넣는 칸이 나와요.',
-    tip: '복사한 링크를 붙여넣어요.',
-  ),
-  (
     image: 'assets/onboarding/ob3.png',
-    spot: Rect.fromLTWH(0.045, 0.171, 0.91, 0.162),
-    step: '골라 담기',
-    title: '영상 속 가게와\n하고 싶었던 것을 찾아 줘요.',
-    body: '왜 가고 싶었는지와 그 장면까지 같이 담겨요.',
+    spot: Rect.fromLTWH(0.0458, 0.1494, 0.9083, 0.175),
+    radius: 22.0,
+    step: '링크로 담기',
+    title: '링크 공유 한 번으로\n장소와 가고 싶었던 이유를 담기',
+    body: '유튜브·인스타 링크를 붙여넣으면 영상 속 가게와 가고 싶었던 이유, 그 장면까지 찾아 줘요.',
     tip: '가게 · 할 일 · 영상 속 한마디',
   ),
   (
     image: 'assets/onboarding/ob4.png',
-    spot: Rect.fromLTWH(0.055, 0.082, 0.89, 0.262),
+    spot: Rect.fromLTWH(0.0556, 0.0488, 0.8875, 0.2881),
+    radius: 30.0,
     step: '친구와 같이',
-    title: '친구가 담으면\n지도 위에 바로 떠요.',
+    title: '같이 갈 친구와\n한 지도에 같이 담기',
     body: '초대 링크 하나로 같은 지도를 써요. 누가 어떤 이유로 담았는지 한눈에 보여요.',
     tip: '친구가 담은 곳과 그 이유',
   ),
   (
-    image: 'assets/onboarding/ob7.png',
-    spot: Rect.fromLTWH(0.057, 0.47, 0.887, 0.198),
-    step: '장면·지도 바로가기',
-    title: '그 장면도, 길 찾기도\n한 번에 열어요.',
-    body: '담은 곳을 누르면 영상 속 그 장면부터 다시 보고, 구글 지도로 바로 갈 수 있어요.',
-    tip: '영상 0:12부터 보기 · 구글 지도로 열기',
-  ),
-  (
     image: 'assets/onboarding/ob5.png',
-    spot: Rect.fromLTWH(0.045, 0.35, 0.91, 0.088),
+    spot: Rect.fromLTWH(0.05, 0.3425, 0.9, 0.0994),
+    radius: 12.0,
     step: '핀체크인',
-    title: '출발 전날,\n핀체크인으로 확인해요.',
+    title: '출발 전날,\n핀체크인으로 확인하세요!',
     body: '비행기 체크인처럼 떠나기 전에 담은 곳의 영업과 메뉴를 한 번에 확인해요. 문을 닫았거나 바뀐 곳은 빨간 도장으로 알려 드려요.',
     tip: '폐업한 곳은 빨간 도장이 찍혀요.',
   ),
 ];
 
-// 캡처 이미지 비율 (가로/세로). 휴대폰 캡처 기준
-const _ratio = 1080 / 2640;
+// 캡처 이미지 비율 (가로/세로). 상태 표시줄과 하단 버튼 줄을 잘라 낸 720 x 1600 기준
+const _ratio = 720 / 1600;
 
 class _OnboardingState extends State<Onboarding> with SingleTickerProviderStateMixin {
   int _i = 0;
-  late final _pulse = AnimationController(vsync: this, duration: const Duration(milliseconds: 1200))
+  late final _pulse = AnimationController(vsync: this, duration: const Duration(milliseconds: 700))
     ..repeat(reverse: true);
 
   @override
@@ -110,11 +83,13 @@ class _OnboardingState extends State<Onboarding> with SingleTickerProviderStateM
     Track.log('onboard_back', screen: 'onboarding', value: _i + 1);
   }
 
+  // 앱에서는 공유 → PinCheck로 바로 담을 수 있다는 것만 한 줄 더
+  String _bodyOf(int k) =>
+      (k == 0 && !kIsWeb) ? '${_steps[k].body}\n앱에서는 공유 → PinCheck를 누르면 바로 담겨요.' : _steps[k].body;
+
   @override
   Widget build(BuildContext context) {
     final s = _steps[_i];
-    // 앱에서는 공유 → PinCheck로 바로 담을 수 있다는 것만 한 줄 더
-    final body = (_i == 1 && !kIsWeb) ? '${s.body}\n앱에서는 공유 → PinCheck를 누르면 바로 담겨요.' : s.body;
     return Scaffold(
       backgroundColor: Colors.white,
       body: SafeArea(
@@ -147,12 +122,17 @@ class _OnboardingState extends State<Onboarding> with SingleTickerProviderStateM
                 ),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(24, 10, 24, 0),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                  // 장마다 글 길이가 달라도 사진 크기가 같도록 가장 긴 글 높이로 자리를 잡음
+                  child: Stack(
                     children: [
-                      Text(s.title, style: const TextStyle(fontSize: 23, fontWeight: FontWeight.w700, height: 1.35)),
-                      const SizedBox(height: 6),
-                      Text(body, style: const TextStyle(color: Brand.sub, height: 1.5)),
+                      for (var k = 0; k < _steps.length; k++)
+                        Visibility(
+                          visible: k == _i,
+                          maintainSize: true,
+                          maintainAnimation: true,
+                          maintainState: true,
+                          child: _Text(title: _steps[k].title, body: _bodyOf(k)),
+                        ),
                     ],
                   ),
                 ),
@@ -165,7 +145,7 @@ class _OnboardingState extends State<Onboarding> with SingleTickerProviderStateM
                       child: Center(
                         child: AnimatedSwitcher(
                           duration: const Duration(milliseconds: 250),
-                          child: _Shot(key: ValueKey(_i), image: s.image, spot: s.spot, tip: s.tip, pulse: _pulse),
+                          child: _Shot(key: ValueKey(_i), image: s.image, spot: s.spot, radius: s.radius, tip: s.tip, pulse: _pulse),
                         ),
                       ),
                     ),
@@ -226,86 +206,206 @@ class _OnboardingState extends State<Onboarding> with SingleTickerProviderStateM
   }
 }
 
+class _Text extends StatelessWidget {
+  const _Text({required this.title, required this.body});
+
+  final String title;
+  final String body;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(title, style: const TextStyle(fontSize: 23, fontWeight: FontWeight.w700, height: 1.35)),
+        const SizedBox(height: 6),
+        Text(body, style: const TextStyle(color: Brand.sub, height: 1.5)),
+      ],
+    );
+  }
+}
+
+// 아이폰 17 모양 안에 캡처를 넣고, 비출 곳에 깜빡이는 테두리와 말풍선을 올림
 class _Shot extends StatelessWidget {
-  const _Shot({super.key, required this.image, required this.spot, required this.tip, required this.pulse});
+  const _Shot({super.key, required this.image, required this.spot, required this.radius, required this.tip, required this.pulse});
 
   final String image;
   final Rect spot;
+  final double radius;
   final String tip;
   final Animation<double> pulse;
 
   @override
   Widget build(BuildContext context) {
-    return AspectRatio(
-      aspectRatio: _ratio,
-      child: Container(
+    return LayoutBuilder(builder: (context, c) {
+      // 아이폰 17 비율을 화면 폭 w 기준으로: 테두리 0.028w, 상태 표시줄 0.134w, 홈 막대 자리 0.05w
+      const side = 3.0;
+      // 바깥 테두리 선 두께(1.2 x 2)만큼 빼고 계산
+      final byHeight = (c.maxHeight - 2.4) / (1 / _ratio + 0.134 + 0.05 + 0.056);
+      final w = math.max(0.0, math.min((c.maxWidth - side * 2 - 2.4) / 1.056, byHeight));
+      final bezel = w * 0.028;
+      final status = w * 0.134;
+      final home = w * 0.05;
+      final corner = w * 0.137;
+      final phone = Container(
+        width: w + bezel * 2 + 2.4,
+        padding: EdgeInsets.all(bezel),
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(24),
-          border: Border.all(color: Brand.line, width: 1.5),
-          boxShadow: const [BoxShadow(color: Color(0x1A1A1F36), blurRadius: 24, offset: Offset(0, 8))],
+          color: const Color(0xFF0B0B0D),
+          borderRadius: BorderRadius.circular(corner + bezel),
+          // 바깥 알루미늄 테두리
+          border: Border.all(color: const Color(0xFF8E8E93), width: 1.2),
+          boxShadow: const [BoxShadow(color: Color(0x2E1A1F36), blurRadius: 26, offset: Offset(0, 12))],
         ),
         child: ClipRRect(
-          borderRadius: BorderRadius.circular(22),
-          child: LayoutBuilder(builder: (context, box) {
-            final r = Rect.fromLTWH(
-              spot.left * box.maxWidth,
-              spot.top * box.maxHeight,
-              spot.width * box.maxWidth,
-              spot.height * box.maxHeight,
-            );
-            final below = r.center.dy < box.maxHeight * 0.55;
-            return Stack(
+          borderRadius: BorderRadius.circular(corner),
+          child: ColoredBox(
+            color: Colors.white,
+            child: Stack(
               children: [
-                Positioned.fill(
-                  child: Image.asset(
-                    image,
-                    fit: BoxFit.cover,
-                    alignment: Alignment.topCenter,
-                    errorBuilder: (_, __, ___) => Container(color: Brand.fill),
-                  ),
+                Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SizedBox(height: status, child: _StatusBar(w: w)),
+                    SizedBox(width: w, height: w / _ratio, child: _screen(w, w / _ratio)),
+                    SizedBox(height: home),
+                  ],
                 ),
-                // 비춘 곳 테두리가 은은하게 깜빡임
-                Positioned.fromRect(
-                  rect: r.inflate(4),
-                  child: AnimatedBuilder(
-                    animation: pulse,
-                    builder: (_, __) => DecoratedBox(
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: Brand.main.withValues(alpha: 0.5 + 0.5 * pulse.value), width: 2.5),
-                      ),
-                    ),
-                  ),
-                ),
-                // 화살표 달린 파란 말풍선
+                // 다이내믹 아일랜드
                 Positioned(
-                  left: 10,
-                  right: 10,
-                  top: below ? r.bottom + 10 : null,
-                  bottom: below ? null : box.maxHeight - r.top + 10,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (below) CustomPaint(size: const Size(14, 7), painter: _Arrow(up: true)),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                        decoration: BoxDecoration(
-                          color: Brand.main,
-                          borderRadius: BorderRadius.circular(10),
-                          boxShadow: const [BoxShadow(color: Color(0x331A1F36), blurRadius: 10, offset: Offset(0, 3))],
-                        ),
-                        child: Text(tip,
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600)),
-                      ),
-                      if (!below) CustomPaint(size: const Size(14, 7), painter: _Arrow(up: false)),
-                    ],
+                  top: w * 0.027,
+                  left: w * 0.343,
+                  child: Container(
+                    width: w * 0.313,
+                    height: w * 0.092,
+                    decoration: BoxDecoration(color: Colors.black, borderRadius: BorderRadius.circular(w * 0.05)),
+                  ),
+                ),
+                // 홈 막대
+                Positioned(
+                  bottom: home * 0.3,
+                  left: w * 0.33,
+                  child: Container(
+                    width: w * 0.34,
+                    height: math.max(3.0, w * 0.0125),
+                    decoration: BoxDecoration(color: Colors.black, borderRadius: BorderRadius.circular(3)),
                   ),
                 ),
               ],
-            );
-          }),
+            ),
+          ),
         ),
+      );
+      // 옆면 버튼: 왼쪽 동작 버튼과 음량 버튼, 오른쪽 측면 버튼
+      Widget button(double top, double length, {required bool left}) => Positioned(
+            top: top,
+            left: left ? 0 : null,
+            right: left ? null : 0,
+            child: Container(
+              width: side + 1,
+              height: length,
+              decoration: BoxDecoration(color: const Color(0xFF8E8E93), borderRadius: BorderRadius.circular(2)),
+            ),
+          );
+      return Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Padding(padding: const EdgeInsets.symmetric(horizontal: side), child: phone),
+          button(w * 0.36, w * 0.09, left: true),
+          button(w * 0.52, w * 0.16, left: true),
+          button(w * 0.72, w * 0.16, left: true),
+          button(w * 0.58, w * 0.26, left: false),
+        ],
+      );
+    });
+  }
+
+  Widget _screen(double width, double height) {
+    final r = Rect.fromLTWH(spot.left * width, spot.top * height, spot.width * width, spot.height * height);
+    final below = r.center.dy < height * 0.55;
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Positioned.fill(
+          child: Image.asset(
+            image,
+            fit: BoxFit.cover,
+            alignment: Alignment.topCenter,
+            errorBuilder: (_, __, ___) => Container(color: Brand.fill),
+          ),
+        ),
+        // 카드 테두리에 딱 맞춰 깜빡임
+        Positioned.fromRect(
+          rect: r.inflate(1.5),
+          child: AnimatedBuilder(
+            animation: pulse,
+            builder: (_, __) => DecoratedBox(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(radius * width / 720 + 1.5),
+                border: Border.all(color: Brand.main.withValues(alpha: 0.15 + 0.85 * pulse.value), width: 3),
+              ),
+            ),
+          ),
+        ),
+        // 화살표 달린 파란 말풍선
+        Positioned(
+          left: 10,
+          right: 10,
+          top: below ? r.bottom + 10 : null,
+          bottom: below ? null : height - r.top + 10,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (below) CustomPaint(size: const Size(14, 7), painter: _Arrow(up: true)),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
+                  color: Brand.main,
+                  borderRadius: BorderRadius.circular(10),
+                  boxShadow: const [BoxShadow(color: Color(0x331A1F36), blurRadius: 10, offset: Offset(0, 3))],
+                ),
+                child: Text(tip,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600)),
+              ),
+              if (!below) CustomPaint(size: const Size(14, 7), painter: _Arrow(up: false)),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+// 아이폰 상태 표시줄: 왼쪽 시간, 오른쪽 신호·와이파이·배터리
+class _StatusBar extends StatelessWidget {
+  const _StatusBar({required this.w});
+
+  final double w;
+
+  @override
+  Widget build(BuildContext context) {
+    final size = w * 0.045;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(w * 0.1, w * 0.035, w * 0.075, 0),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('9:41', style: TextStyle(fontSize: size, fontWeight: FontWeight.w700, color: Colors.black, height: 1.6)),
+          const Spacer(),
+          Padding(
+            padding: EdgeInsets.only(top: size * 0.35),
+            child: Row(
+              children: [
+                Icon(Icons.signal_cellular_alt_rounded, size: size * 1.1, color: Colors.black),
+                SizedBox(width: size * 0.25),
+                Icon(Icons.wifi_rounded, size: size * 1.1, color: Colors.black),
+                SizedBox(width: size * 0.25),
+                Icon(Icons.battery_full_rounded, size: size * 1.2, color: Colors.black),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
