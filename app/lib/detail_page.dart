@@ -9,12 +9,42 @@ import 'track.dart';
 
 // 장소 하나를 눌렀을 때: 누가 왜 담았는지, 원본 영상, 핀체크인 결과
 class DetailPage extends StatelessWidget {
-  const DetailPage({super.key, required this.pin, this.trip, this.onRemove});
+  const DetailPage({super.key, required this.pin, this.trip, this.onRemove, this.onConfirm});
 
   final Pin pin;
   final TripMap? trip;
   // 지도에서 빼기 (폐업한 곳 등). 성공하면 true로 닫힘
   final Future<void> Function()? onRemove;
+  // 확인 필요로 나온 곳을 직접 확인했다고 바꾸기. 성공하면 'confirmed'로 닫힘
+  final Future<void> Function()? onConfirm;
+
+  Future<void> _confirm(BuildContext context) async {
+    final closed = pin.checkStatus == '종료';
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('갈 수 있는 곳으로 바꿀까요?'),
+        content: Text(closed
+            ? '구글 지도나 홈페이지에는 갈 수 없다고 나와요. 가게 SNS나 전화로 직접 확인해서 갈 수 있다면 바꿔 주세요.'
+            : '직접 확인해서 괜찮다면 "갈 수 있어요"로 바꿔요. 다음 핀체크인에서 다른 문제가 새로 생기면 다시 알려 드려요.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('취소')),
+          TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('바꾸기')),
+        ],
+      ),
+    );
+    if (ok != true || !context.mounted) return;
+    try {
+      await onConfirm!();
+      // 사용자가 판정을 뒤집은 기록. 핀체크인이 얼마나 틀렸는지 보는 데 씀
+      Track.log('check_override', screen: 'detail', value: pin.checkStatus ?? '');
+      if (context.mounted) Navigator.pop(context, 'confirmed');
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('바꾸지 못했어요. 잠시 뒤 다시 해 주세요.')));
+      }
+    }
+  }
 
   Future<void> _remove(BuildContext context) async {
     final ok = await showDialog<bool>(
@@ -93,6 +123,15 @@ class DetailPage extends StatelessWidget {
                   const SizedBox(height: 12),
                   _note(p),
                 ],
+                if (p.verdict == Verdict.issue && onConfirm != null)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      onPressed: () => _confirm(context),
+                      icon: const Icon(Icons.task_alt_rounded, size: 18),
+                      label: const Text('직접 확인했어요, 갈 수 있어요'),
+                    ),
+                  ),
                 const SizedBox(height: 20),
                 const Text('가고 싶은 이유', style: TextStyle(fontWeight: FontWeight.w700)),
                 const SizedBox(height: 8),

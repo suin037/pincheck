@@ -124,6 +124,11 @@ class Api {
     _decode(await _client.delete(_uri('/maps/$mapId/pins/$pinId'), headers: _headers));
   }
 
+  // 확인 필요로 나온 곳을 직접 확인하고 갈 수 있다고 바꿈
+  Future<void> confirmPin(String mapId, String pinId) async {
+    await _post('/maps/$mapId/pins/$pinId/confirm');
+  }
+
   Future<List<dynamic>> runCheck(String mapId) async {
     return List<dynamic>.from(await _post('/maps/$mapId/check'));
   }

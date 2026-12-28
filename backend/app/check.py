@@ -75,11 +75,6 @@ def check_pin(pin: dict, trip: dict | None = None) -> tuple[str, dict]:
         "source": current.get("maps_url"),
         "website": current.get("website"),
     }
-    hours_changed = saved.get("opening_hours") and current.get("opening_hours") \
-        and saved["opening_hours"] != current["opening_hours"]
-    if status == "유효" and hours_changed:
-        status = "변경"
-        detail["reason"] = "저장할 때와 영업시간이 달라졌어요."
     if status == "유효":
         status = _check_reason(pin, current, detail, trip)
     # 정기 휴무는 오늘이 아니라 여행 기간을 기준으로 알려 줌
@@ -93,7 +88,34 @@ def check_pin(pin: dict, trip: dict | None = None) -> tuple[str, dict]:
         elif status == "유효":
             note = f"여행 중 {', '.join(closed)}{_eun(closed[-1])} 쉬어요."
             detail["reason"] = f"{detail.get('reason') or '지금 영업 중이에요.'} {note}"
+    # 영업시간이 바뀐 것만으로는 못 가는 게 아니라서 판정은 그대로 두고 안내만 붙임 (여행 날 문을 여는지는 위에서 따로 봄)
+    if status == "유효" and saved.get("hours") and current.get("hours") and saved["hours"] != current["hours"]:
+        detail["hours_changed"] = True
+        detail["reason"] = f"{detail.get('reason') or '지금 영업 중이에요.'} 영업시간이 저장할 때와 달라졌어요."
     return status, detail
+
+
+CONFIRMED = "직접 확인"
+
+
+def keep_confirmed(prev_status: str | None, prev_detail: dict | None, status: str, detail: dict) -> tuple[str, dict]:
+    # 사용자가 직접 확인한 곳은 같은 문제가 다시 나오면 그대로 두고, 다른 문제가 새로 생기면 다시 확인 필요로
+    if prev_status != CONFIRMED or status not in ("종료", "변경", "확인 불가"):
+        return status, detail
+    confirmed = (prev_detail or {}).get("confirmed") or {}
+    if status != "확인 불가" and detail.get("reason") != confirmed.get("reason"):
+        return status, detail
+    return CONFIRMED, {**detail, "confirmed": confirmed, "reason": (prev_detail or {}).get("reason")}
+
+
+def confirm(pin: dict) -> dict:
+    detail = pin.get("check_detail") or {}
+    at = date.today()
+    new = {**detail, "confirmed": {"status": pin.get("check_status"), "reason": detail.get("reason"),
+                                   "at": at.isoformat()},
+           "reason": f"직접 확인했어요 ({at.month}/{at.day}). 이전 안내: {detail.get('reason') or pin.get('check_status')}"}
+    db.set_check(pin["id"], CONFIRMED, new)
+    return new
 
 
 def _check_reason(pin: dict, current: dict, detail: dict, trip: dict | None = None) -> str:
@@ -131,6 +153,7 @@ def check_map(map_id: str) -> list[dict]:
         checked = list(ex.map(lambda p: check_pin(p, trip), pins))
     results = []
     for pin, (status, detail) in zip(pins, checked):
+        status, detail = keep_confirmed(pin.get("check_status"), pin.get("check_detail"), status, detail)
         db.set_check(pin["id"], status, detail)
         results.append({"pin_id": pin["id"], "name": pin["name"], "status": status, **detail})
     return results

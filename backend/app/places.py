@@ -43,9 +43,22 @@ def _to_result(p: dict) -> dict:
         "maps_url": p.get("googleMapsUri"),
         "website": p.get("websiteUri"),
         "opening_hours": (p.get("regularOpeningHours") or {}).get("weekdayDescriptions"),
+        "hours": _hours(p),
         "open_days": _open_days(p),
         "open_dates": _open_dates(p),
     }
+
+
+def _hours(p: dict) -> list[str] | None:
+    # 요일별 여는·닫는 시각 (예: "1 11:00-22:00"). 글자 표기가 달라도 같은 시간이면 같게 비교하려고 숫자로 둠
+    periods = (p.get("regularOpeningHours") or {}).get("periods")
+    if not periods:
+        return None
+
+    def hm(x: dict | None) -> str:
+        return f"{(x or {}).get('hour', 0):02d}:{(x or {}).get('minute', 0):02d}" if x else ""
+
+    return sorted(f"{(x.get('open') or {}).get('day')} {hm(x.get('open'))}-{hm(x.get('close'))}" for x in periods)
 
 
 def _open_days(p: dict) -> list[int] | None:

@@ -385,3 +385,42 @@ def test_delete_me_keeps_friend_pins_without_name(monkeypatch):
     assert c.get("/me/maps", headers=h).json() == []
     pin = [p for p in db.list_pins(m) if p["id"] == "p9"][0]
     assert "u9" not in pin["saved_by_ids"] and "탈퇴한 사용자" in pin["saved_by"]
+
+
+def test_hours_change_is_only_a_note(monkeypatch):
+    # 글자 표기만 다르면 아무 안내도 없고, 실제 시간이 바뀌어도 갈 수 있음은 그대로 두고 안내만 붙임
+    shop = {**OPEN_SHOP, "website": None, "opening_hours": ["월요일: 오전 11:00~오후 10:00"],
+            "hours": ["1 11:00-22:00"]}
+    monkeypatch.setattr(places, "get_place", lambda pid: shop)
+    monkeypatch.setattr(verify, "verify_reason", lambda pin, site, trip=None: None)
+    pin = {**PIN, "place": {"place_id": "p9", "opening_hours": ["월: 11:00~22:00"], "hours": ["1 11:00-22:00"]}}
+    status, detail = check.check_pin(pin)
+    assert status == "유효" and "hours_changed" not in detail
+    pin["place"]["hours"] = ["1 10:00-21:00"]
+    status, detail = check.check_pin(pin)
+    assert status == "유효" and detail["hours_changed"] and "영업시간이 저장할 때와 달라졌어요" in detail["reason"]
+
+
+def test_confirmed_pin_stays_until_a_new_problem():
+    issue = {"reason": "여행 기간에는 쉬는 날이라 갈 수 없어요."}
+    prev = {"reason": "직접 확인했어요", "confirmed": {"status": "변경", "reason": issue["reason"]}}
+    # 같은 문제면 직접 확인 유지
+    assert check.keep_confirmed("직접 확인", prev, "변경", dict(issue))[0] == "직접 확인"
+    # 다른 문제가 새로 생기면 다시 확인 필요
+    assert check.keep_confirmed("직접 확인", prev, "종료", {"reason": "폐업"})[0] == "종료"
+    # 문제가 풀렸으면 원래 판정
+    assert check.keep_confirmed("직접 확인", prev, "유효", {"reason": "영업 중"})[0] == "유효"
+
+
+def test_confirm_endpoint():
+    from app import db
+
+    c = TestClient(main.app)
+    m = c.post("/maps", json={"name": "오사카"}).json()["id"]
+    with db.conn() as con:
+        con.execute("INSERT INTO pins (id, map_id, name, check_status, check_detail) VALUES "
+                    "('k1', ?, '쿠쿠루', '변경', '{\"reason\": \"임시 휴업 중이에요.\"}')", (m,))
+    r = c.post(f"/maps/{m}/pins/k1/confirm").json()
+    assert r["status"] == "직접 확인" and r["confirmed"]["status"] == "변경"
+    assert db.get_pin("k1")["check_status"] == "직접 확인"
+    assert c.post(f"/maps/{m}/pins/none/confirm").status_code == 404

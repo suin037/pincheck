@@ -103,7 +103,8 @@ enum Verdict { unchecked, ok, issue, unknown }
 
 Verdict verdictOf(String? status) {
   return switch (status) {
-    '유효' => Verdict.ok,
+    // 직접 확인: 확인 필요로 나왔지만 사용자가 직접 확인하고 갈 수 있다고 바꾼 곳
+    '유효' || '직접 확인' => Verdict.ok,
     '종료' || '변경' => Verdict.issue,
     '확인 불가' => Verdict.unknown,
     _ => Verdict.unchecked,
@@ -276,6 +277,7 @@ String? _shortAddress(Map<String, dynamic>? place) {
 String? cardNote(String? status) {
   return switch (status) {
     '유효' => '지금 영업 중이에요.',
+    '직접 확인' => '직접 확인한 곳이에요.',
     '종료' => '폐업해서 갈 수 없어요.',
     '변경' => '바뀐 점이 있어요. 눌러서 확인해 주세요.',
     '확인 불가' => '정보를 찾지 못했어요. 눌러서 확인해 주세요.',
@@ -286,6 +288,7 @@ String? cardNote(String? status) {
 String? statusNote(String? status) {
   return switch (status) {
     '유효' => '지금 영업 중이에요.',
+    '직접 확인' => '직접 확인한 곳이에요.',
     '종료' => '폐업해서 갈 수 없어요.',
     '변경' => '임시 휴업 중이에요.',
     '확인 불가' => '정보를 찾지 못했어요. 직접 확인해 주세요.',

@@ -559,14 +559,22 @@ class _HomePageState extends State<HomePage> {
   Future<void> _openDetail(Pin p, [String from = 'card']) async {
     Track.log('detail_open', screen: 'home', mapId: _trip?.id, value: from);
     setState(() => _bubble = null);
-    final removed = await Navigator.push<bool>(
+    final result = await Navigator.push<Object>(
       context,
       MaterialPageRoute(
-        builder: (_) => DetailPage(pin: p, trip: _trip, onRemove: () => _api.deletePin(_trip!.id, p.id)),
+        builder: (_) => DetailPage(
+          pin: p,
+          trip: _trip,
+          onRemove: () => _api.deletePin(_trip!.id, p.id),
+          onConfirm: () => _api.confirmPin(_trip!.id, p.id),
+        ),
       ),
     );
-    if (removed == true && mounted) {
+    if (result == true && mounted) {
       _toast('${p.name}을(를) 지도에서 뺐어요.');
+      await _loadPins();
+    } else if (result == 'confirmed' && mounted) {
+      _toast('${p.name}을(를) 갈 수 있는 곳으로 바꿨어요.');
       await _loadPins();
     }
     if (_tour == null || !mounted) return;

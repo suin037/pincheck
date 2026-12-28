@@ -140,6 +140,16 @@ def delete_pin(map_id: str, pin_id: str):
     return {"deleted": True}
 
 
+@app.post("/maps/{map_id}/pins/{pin_id}/confirm")
+def confirm_pin(map_id: str, pin_id: str):
+    # 확인 필요로 나온 곳을 사용자가 직접 확인하고 갈 수 있다고 바꿈
+    _need_map(map_id)
+    pin = db.get_pin(pin_id)
+    if not pin or pin.get("map_id") != map_id:
+        raise HTTPException(404, "장소를 찾지 못했어요")
+    return {"status": check.CONFIRMED, **check.confirm(pin)}
+
+
 @app.post("/maps/{map_id}/check")
 def run_check(map_id: str):
     _need_map(map_id)
