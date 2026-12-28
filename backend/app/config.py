@@ -25,3 +25,5 @@ KAKAO_REST_KEY = os.getenv("KAKAO_REST_KEY", "")
 KAKAO_CLIENT_SECRET = os.getenv("KAKAO_CLIENT_SECRET", "")
 KAKAO_REDIRECTS = [u.strip() for u in os.getenv(
     "KAKAO_REDIRECTS", "http://localhost:5000,https://pincheck-travel.netlify.app").split(",") if u.strip()]
+# 회원 탈퇴 때 카카오 연결 끊기에 씀 (카카오 콘솔 > 플랫폼 키 > 어드민 키). 비워 두면 건너뜀
+KAKAO_ADMIN_KEY = os.getenv("KAKAO_ADMIN_KEY", "")

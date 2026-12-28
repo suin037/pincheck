@@ -241,3 +241,16 @@ def remove_user_map(uid: str, map_id: str) -> bool:
     with conn() as c:
         cur = c.execute("DELETE FROM user_maps WHERE uid=? AND map_id=?", (uid, map_id))
     return cur.rowcount > 0
+
+
+# 회원 탈퇴: 계정에 연결한 지도 목록을 지우고, 친구 지도에 담은 곳은 남기되 이름을 "탈퇴한 사용자"로 바꿈
+def delete_user(uid: str) -> None:
+    with conn() as c:
+        c.execute("DELETE FROM user_maps WHERE uid=?", (uid,))
+        rows = c.execute("SELECT id, map_id, saved_by FROM pins WHERE saved_by LIKE ?", (f"%{uid}%",)).fetchall()
+        for r in rows:
+            ids = ["left" if x == uid else x for x in (r["saved_by"] or "").split(", ") if x]
+            c.execute("UPDATE pins SET saved_by=? WHERE id=?", (", ".join(dict.fromkeys(ids)), r["id"]))
+            c.execute("INSERT OR REPLACE INTO members (map_id, member_id, name) VALUES (?, 'left', '탈퇴한 사용자')",
+                      (r["map_id"],))
+        c.execute("DELETE FROM members WHERE member_id=?", (uid,))

@@ -78,6 +78,24 @@ def kakao_code_token(code: str, redirect_uri: str) -> str:
     if config.KAKAO_CLIENT_SECRET:
         data["client_secret"] = config.KAKAO_CLIENT_SECRET
     r = requests.post("https://kauth.kakao.com/oauth/token", data=data, timeout=10)
-    if r.status_code != 200 or "access_token" not in r.json():
-        raise HTTPException(401, "카카오 로그인을 마치지 못했어요. 다시 시도해 주세요")
+    body = r.json() if r.headers.get("content-type", "").startswith("application/json") else {}
+    if r.status_code != 200 or "access_token" not in body:
+        # 원인을 알 수 있게 카카오 오류 번호(KOE...)를 같이 보여 줌
+        code = body.get("error_code") or body.get("error") or r.status_code
+        print("kakao token error", r.status_code, r.text[:300], flush=True)
+        raise HTTPException(401, f"카카오 로그인을 마치지 못했어요 ({code}). 다시 시도해 주세요")
     return kakao_custom_token(r.json()["access_token"])
+
+
+def delete_account(uid: str) -> None:
+    # 카카오 계정이면 PinCheck와의 연결도 끊고, Firebase 계정을 지움
+    if uid.startswith("kakao:") and config.KAKAO_ADMIN_KEY:
+        requests.post("https://kapi.kakao.com/v1/user/unlink",
+                      headers={"Authorization": f"KakaoAK {config.KAKAO_ADMIN_KEY}"},
+                      data={"target_id_type": "user_id", "target_id": uid.split(":", 1)[1]}, timeout=10)
+    from firebase_admin import auth
+
+    try:
+        auth.delete_user(uid, app=_firebase())
+    except auth.UserNotFoundError:
+        pass

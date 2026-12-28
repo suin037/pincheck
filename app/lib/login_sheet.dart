@@ -209,6 +209,17 @@ class _LoginSheetState extends State<_LoginSheet> {
               onPressed: _busy ? null : () => Navigator.pop(context, false),
               child: const Text('나중에 할게요', style: TextStyle(color: Brand.sub)),
             ),
+            Wrap(
+              alignment: WrapAlignment.center,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                const Text('로그인하면 ', style: TextStyle(color: Brand.sub, fontSize: 12)),
+                _Link('이용약관', () => openPolicy('terms.html')),
+                const Text('과 ', style: TextStyle(color: Brand.sub, fontSize: 12)),
+                _Link('개인정보 처리방침', () => openPolicy('privacy.html')),
+                const Text('에 동의하게 돼요.', style: TextStyle(color: Brand.sub, fontSize: 12)),
+              ],
+            ),
           ],
         ),
       ),
@@ -249,6 +260,22 @@ class _Button extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _Link extends StatelessWidget {
+  const _Link(this.label, this.onTap);
+
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      child: Text(label,
+          style: const TextStyle(color: Brand.sub, fontSize: 12, decoration: TextDecoration.underline)),
     );
   }
 }

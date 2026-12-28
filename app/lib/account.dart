@@ -8,6 +8,14 @@ import 'package:url_launcher/url_launcher.dart';
 import 'api.dart';
 import 'web_url.dart';
 
+// 개인정보 처리방침, 이용약관 (웹 폴더의 privacy.html, terms.html)
+const siteUrl = 'https://pincheck-travel.netlify.app';
+
+Future<void> openPolicy(String page) => launchUrl(
+      kIsWeb ? Uri.base.resolve(page) : Uri.parse('$siteUrl/$page'),
+      mode: LaunchMode.externalApplication,
+    );
+
 // 카카오 키는 빌드할 때 --dart-define 으로 넣음
 const kakaoNativeKey = String.fromEnvironment('KAKAO_NATIVE_KEY');
 const kakaoRestKey = String.fromEnvironment('KAKAO_REST_KEY');

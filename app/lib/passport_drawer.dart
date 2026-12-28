@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'account.dart';
 import 'models.dart';
 import 'theme.dart';
 
@@ -19,6 +20,7 @@ class PassportDrawer extends StatelessWidget {
     required this.onKeep,
     required this.onLogin,
     required this.onLogout,
+    required this.onDeleteAccount,
     required this.onReset,
   });
 
@@ -35,6 +37,7 @@ class PassportDrawer extends StatelessWidget {
   final VoidCallback onKeep;
   final VoidCallback onLogin;
   final VoidCallback onLogout;
+  final VoidCallback onDeleteAccount;
   final VoidCallback onReset;
 
   @override
@@ -143,6 +146,28 @@ class PassportDrawer extends StatelessWidget {
               leading: const Icon(Icons.restart_alt_rounded, color: Brand.sub),
               title: const Text('처음부터 다시 (초기화)', style: TextStyle(color: Brand.sub)),
               onTap: onReset,
+            ),
+            if (account != null)
+              ListTile(
+                contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+                leading: const Icon(Icons.person_remove_outlined, color: Brand.sub),
+                title: const Text('회원 탈퇴', style: TextStyle(color: Brand.sub)),
+                onTap: onDeleteAccount,
+              ),
+            const SizedBox(height: 8),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                TextButton(
+                  onPressed: () => openPolicy('terms.html'),
+                  child: const Text('이용약관', style: TextStyle(color: Brand.sub, fontSize: 12)),
+                ),
+                const Text('·', style: TextStyle(color: Brand.sub)),
+                TextButton(
+                  onPressed: () => openPolicy('privacy.html'),
+                  child: const Text('개인정보 처리방침', style: TextStyle(color: Brand.sub, fontSize: 12)),
+                ),
+              ],
             ),
           ],
         ),

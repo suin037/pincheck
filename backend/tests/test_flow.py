@@ -367,3 +367,21 @@ def test_kakao_token_from_other_app_is_rejected(monkeypatch):
 def test_kakao_code_needs_known_redirect():
     r = TestClient(main.app).post("/auth/kakao/code", json={"code": "c", "redirect_uri": "https://evil.example"})
     assert r.status_code == 400
+
+
+def test_delete_me_keeps_friend_pins_without_name(monkeypatch):
+    from app import auth, db
+
+    c = TestClient(main.app)
+    monkeypatch.setattr(auth, "verify_token", lambda t: {"uid": "u9"})
+    monkeypatch.setattr(auth, "delete_account", lambda uid: None)
+    h = {"Authorization": "Bearer ok"}
+    m = c.post("/maps", json={"name": "도쿄"}).json()["id"]
+    c.post("/me/maps", json={"map_ids": [m]}, headers=h)
+    c.put(f"/maps/{m}/members/u9", json={"name": "수인"})
+    with db.conn() as con:
+        con.execute("INSERT INTO pins (id, map_id, name, saved_by) VALUES ('p9', ?, '가게', 'u9, friend')", (m,))
+    assert c.delete("/me", headers=h).json() == {"deleted": True}
+    assert c.get("/me/maps", headers=h).json() == []
+    pin = [p for p in db.list_pins(m) if p["id"] == "p9"][0]
+    assert "u9" not in pin["saved_by_ids"] and "탈퇴한 사용자" in pin["saved_by"]

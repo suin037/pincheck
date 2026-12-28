@@ -161,6 +161,32 @@ class _HomePageState extends State<HomePage> {
     if (await showLogin(context, from: from)) _toast('로그인했어요. 이제 다른 기기에서도 이 지도를 열 수 있어요.');
   }
 
+  // 회원 탈퇴: 계정과 계정에 연결한 지도 목록을 지움. 이 기기에 있는 지도는 남음
+  Future<void> _deleteAccount() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('회원 탈퇴할까요?'),
+        content: const Text('계정과 계정에 저장한 지도 목록이 지워져요. 이 기기에 있는 지도는 그대로 남고, '
+            '친구 지도에 담은 곳은 "탈퇴한 사용자"로 표시돼요.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('취소')),
+          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('탈퇴하기')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      final token = await Account.idToken();
+      if (token != null) await _api.deleteMe(token);
+      Track.log('account_delete', screen: 'drawer');
+      await Account.signOut();
+      _toast('탈퇴했어요. 그동안 써 주셔서 고마워요.');
+    } catch (_) {
+      _toast('탈퇴하지 못했어요. 잠시 뒤 다시 하거나 pinchecktrip@gmail.com으로 알려 주세요.');
+    }
+  }
+
   Future<void> _logout() async {
     Track.log('logout', screen: 'drawer');
     await Account.signOut();
@@ -723,6 +749,10 @@ class _HomePageState extends State<HomePage> {
         onLogout: () {
           _scaffold.currentState?.closeDrawer();
           _logout();
+        },
+        onDeleteAccount: () {
+          _scaffold.currentState?.closeDrawer();
+          _deleteAccount();
         },
         onReset: () {
           _scaffold.currentState?.closeDrawer();

@@ -149,4 +149,8 @@ class Api {
   Future<void> removeMyMap(String token, String mapId) async {
     _decode(await _client.delete(_uri('/me/maps/$mapId'), headers: _auth(token)));
   }
+
+  Future<void> deleteMe(String token) async {
+    _decode(await _client.delete(_uri('/me'), headers: _auth(token)));
+  }
 }

@@ -172,3 +172,11 @@ def add_my_maps(body: MyMapsIn, user: dict = Depends(auth.need_user)):
 @app.delete("/me/maps/{map_id}")
 def remove_my_map(map_id: str, user: dict = Depends(auth.need_user)):
     return {"deleted": db.remove_user_map(user["uid"], map_id)}
+
+
+
+@app.delete("/me")
+def delete_me(user: dict = Depends(auth.need_user)):
+    db.delete_user(user["uid"])
+    auth.delete_account(user["uid"])
+    return {"deleted": True}
