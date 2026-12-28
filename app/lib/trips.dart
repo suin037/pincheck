@@ -28,6 +28,17 @@ class Trips {
     await prefs.setString(_current, id);
   }
 
+  // 다른 기기에서 담은 지도를 목록 뒤에 붙임 (지금 보는 지도는 그대로)
+  static Future<void> merge(Iterable<String> ids) async {
+    final prefs = await SharedPreferences.getInstance();
+    final all = await Trips.all();
+    for (final id in ids) {
+      if (!all.contains(id)) all.add(id);
+    }
+    await prefs.setStringList(_all, all);
+    if (prefs.getString(_current) == null && all.isNotEmpty) await prefs.setString(_current, all.first);
+  }
+
   static Future<void> forget(String id) async {
     final prefs = await SharedPreferences.getInstance();
     final ids = await all()

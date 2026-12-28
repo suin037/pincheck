@@ -127,4 +127,26 @@ class Api {
   Future<List<dynamic>> runCheck(String mapId) async {
     return List<dynamic>.from(await _post('/maps/$mapId/check'));
   }
+
+  // 로그인한 계정의 지도 목록 (Firebase 로그인 토큰을 같이 보냄)
+  Map<String, String> _auth(String token) => {..._headers, 'Content-Type': 'application/json', 'Authorization': 'Bearer $token'};
+
+  Future<String> kakaoToken(String accessToken) async {
+    final data = await _post('/auth/kakao', {'access_token': accessToken});
+    return data['token'] as String;
+  }
+
+  Future<String> kakaoCode(String code, String redirectUri) async {
+    final data = await _post('/auth/kakao/code', {'code': code, 'redirect_uri': redirectUri});
+    return data['token'] as String;
+  }
+
+  Future<List<dynamic>> addMyMaps(String token, List<String> mapIds) async {
+    final res = await _client.post(_uri('/me/maps'), headers: _auth(token), body: jsonEncode({'map_ids': mapIds}));
+    return List<dynamic>.from(_decode(res));
+  }
+
+  Future<void> removeMyMap(String token, String mapId) async {
+    _decode(await _client.delete(_uri('/me/maps/$mapId'), headers: _auth(token)));
+  }
 }
