@@ -1,8 +1,8 @@
-from fastapi import BackgroundTasks, FastAPI, HTTPException
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
-from . import check, db, pipeline
+from . import auth, check, db, pipeline
 
 app = FastAPI(title="PinCheck API")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
@@ -39,6 +39,19 @@ class SavePinsIn(BaseModel):
 
 class MemberIn(BaseModel):
     name: str
+
+
+class KakaoIn(BaseModel):
+    access_token: str
+
+
+class KakaoCodeIn(BaseModel):
+    code: str
+    redirect_uri: str
+
+
+class MyMapsIn(BaseModel):
+    map_ids: list[str]
 
 
 def _need_map(map_id: str) -> dict:
@@ -131,3 +144,31 @@ def delete_pin(map_id: str, pin_id: str):
 def run_check(map_id: str):
     _need_map(map_id)
     return check.check_map(map_id)
+
+
+@app.post("/auth/kakao")
+def kakao_login(body: KakaoIn):
+    # 카카오 토큰을 확인하고 Firebase 로그인용 토큰으로 바꿔 줌
+    return {"token": auth.kakao_custom_token(body.access_token)}
+
+
+@app.post("/auth/kakao/code")
+def kakao_login_web(body: KakaoCodeIn):
+    return {"token": auth.kakao_code_token(body.code, body.redirect_uri)}
+
+
+@app.get("/me/maps")
+def my_maps(user: dict = Depends(auth.need_user)):
+    return db.list_user_maps(user["uid"])
+
+
+@app.post("/me/maps")
+def add_my_maps(body: MyMapsIn, user: dict = Depends(auth.need_user)):
+    # 이 기기에 있던 지도를 계정에 합침
+    db.add_user_maps(user["uid"], body.map_ids)
+    return db.list_user_maps(user["uid"])
+
+
+@app.delete("/me/maps/{map_id}")
+def remove_my_map(map_id: str, user: dict = Depends(auth.need_user)):
+    return {"deleted": db.remove_user_map(user["uid"], map_id)}

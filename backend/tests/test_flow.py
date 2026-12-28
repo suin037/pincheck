@@ -334,3 +334,36 @@ def test_closed_days_special_day():
     # 7일이 지난 날짜는 정기 요일로
     later = check.trip_days({"depart_on": "2026-12-19", "return_on": "2026-12-22"})
     assert check.closed_days(regular, later, this_week, today=date(2026, 12, 8)) == ["12/22(화)"]
+
+
+def test_my_maps_need_login_and_sync(monkeypatch):
+    from app import auth
+
+    c = TestClient(main.app)
+    assert c.get("/me/maps").status_code == 401
+
+    monkeypatch.setattr(auth, "verify_token", lambda t: {"uid": "u1", "name": "수인"} if t == "ok" else 1 / 0)
+    assert c.get("/me/maps", headers={"Authorization": "Bearer bad"}).status_code == 401
+
+    a = c.post("/maps", json={"name": "오사카"}).json()["id"]
+    b = c.post("/maps", json={"name": "후쿠오카"}).json()["id"]
+    h = {"Authorization": "Bearer ok"}
+    got = c.post("/me/maps", json={"map_ids": [a, b, "없는지도"]}, headers=h).json()
+    assert {m["id"] for m in got} == {a, b}
+    # 같은 지도를 다시 보내도 한 번만 들어감
+    assert len(c.post("/me/maps", json={"map_ids": [a]}, headers=h).json()) == 2
+    assert c.delete(f"/me/maps/{a}", headers=h).json() == {"deleted": True}
+    assert [m["id"] for m in c.get("/me/maps", headers=h).json()] == [b]
+
+
+def test_kakao_token_from_other_app_is_rejected(monkeypatch):
+    from app import auth
+
+    monkeypatch.setattr(auth, "_kakao", lambda path, token: {"app_id": 999})
+    r = TestClient(main.app).post("/auth/kakao", json={"access_token": "x"})
+    assert r.status_code == 401
+
+
+def test_kakao_code_needs_known_redirect():
+    r = TestClient(main.app).post("/auth/kakao/code", json={"code": "c", "redirect_uri": "https://evil.example"})
+    assert r.status_code == 400

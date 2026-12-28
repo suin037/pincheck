@@ -2,6 +2,8 @@
 .env
 *.env
 !.env.example
+firebase-key.json
+*-firebase-adminsdk-*.json
 
 # Python
 __pycache__/

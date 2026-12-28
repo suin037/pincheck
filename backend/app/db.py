@@ -23,6 +23,9 @@ CREATE TABLE IF NOT EXISTS pins (
 CREATE TABLE IF NOT EXISTS members (
     map_id TEXT, member_id TEXT, name TEXT, PRIMARY KEY (map_id, member_id)
 );
+CREATE TABLE IF NOT EXISTS user_maps (
+    uid TEXT, map_id TEXT, added_at TEXT, PRIMARY KEY (uid, map_id)
+);
 """
 
 JOB_JSON = ("candidates",)
@@ -216,3 +219,25 @@ def set_check(pin_id: str, status: str, detail: dict) -> None:
     with conn() as c:
         c.execute("UPDATE pins SET check_status=?, check_detail=?, checked_at=? WHERE id=?",
                   (status, _dumps(detail), now(), pin_id))
+
+
+# 로그인한 계정에 지도 목록을 저장해 다른 기기에서도 같은 지도를 열 수 있게 함
+def add_user_maps(uid: str, map_ids: list[str]) -> None:
+    with conn() as c:
+        for map_id in map_ids:
+            if c.execute("SELECT 1 FROM maps WHERE id=?", (map_id,)).fetchone():
+                c.execute("INSERT OR IGNORE INTO user_maps (uid, map_id, added_at) VALUES (?, ?, ?)",
+                          (uid, map_id, now()))
+
+
+def list_user_maps(uid: str) -> list[dict]:
+    with conn() as c:
+        rows = c.execute("SELECT m.* FROM user_maps u JOIN maps m ON m.id = u.map_id "
+                         "WHERE u.uid=? ORDER BY u.added_at DESC", (uid,)).fetchall()
+    return [_row(r) for r in rows]
+
+
+def remove_user_map(uid: str, map_id: str) -> bool:
+    with conn() as c:
+        cur = c.execute("DELETE FROM user_maps WHERE uid=? AND map_id=?", (uid, map_id))
+    return cur.rowcount > 0
