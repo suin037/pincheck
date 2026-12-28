@@ -424,3 +424,16 @@ def test_confirm_endpoint():
     assert r["status"] == "직접 확인" and r["confirmed"]["status"] == "변경"
     assert db.get_pin("k1")["check_status"] == "직접 확인"
     assert c.post(f"/maps/{m}/pins/none/confirm").status_code == 404
+
+
+def test_24_hour_place_is_open_every_day():
+    # 이치란 도톤보리점처럼 24시간 영업인 곳을 "일요일만 연다"로 읽어서 쉬는 날로 판정하던 문제
+    p = {"regularOpeningHours": {"periods": [{"open": {"day": 0, "hour": 0, "minute": 0}}]},
+         "currentOpeningHours": {"periods": [{"open": {"day": 0, "hour": 0, "minute": 0,
+                                                        "date": {"year": 2026, "month": 12, "day": 27}}}]}}
+    assert places._open_days(p) == list(range(7))
+    assert places._open_dates(p) is None
+    assert places._hours(p) == ["24시간"]
+    from datetime import date
+    days = [date(2027, 1, 5), date(2027, 1, 6)]
+    assert check.closed_days(places._open_days(p), days, places._open_dates(p), today=date(2027, 1, 4)) == []

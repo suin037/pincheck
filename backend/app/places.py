@@ -49,11 +49,18 @@ def _to_result(p: dict) -> dict:
     }
 
 
+def _always_open(periods: list[dict] | None) -> bool:
+    # 24시간 영업인 곳은 Places가 "일요일 0시에 열고 닫는 시각 없음" 한 줄로 줌
+    return bool(periods) and len(periods) == 1 and not periods[0].get("close")
+
+
 def _hours(p: dict) -> list[str] | None:
     # 요일별 여는·닫는 시각 (예: "1 11:00-22:00"). 글자 표기가 달라도 같은 시간이면 같게 비교하려고 숫자로 둠
     periods = (p.get("regularOpeningHours") or {}).get("periods")
     if not periods:
         return None
+    if _always_open(periods):
+        return ["24시간"]
 
     def hm(x: dict | None) -> str:
         return f"{(x or {}).get('hour', 0):02d}:{(x or {}).get('minute', 0):02d}" if x else ""
@@ -66,13 +73,16 @@ def _open_days(p: dict) -> list[int] | None:
     periods = (p.get("regularOpeningHours") or {}).get("periods")
     if not periods:
         return None
+    if _always_open(periods):
+        return list(range(7))
     return sorted({(x.get("open") or {}).get("day") for x in periods if x.get("open")} - {None})
 
 
 def _open_dates(p: dict) -> list[str] | None:
     # 앞으로 7일 동안 실제로 문을 여는 날짜. 특별 휴무, 임시 휴업이 반영됨
     periods = (p.get("currentOpeningHours") or {}).get("periods")
-    if not periods:
+    # 24시간 영업이면 날짜별 정보가 첫날 하나뿐이라, 날짜로 보지 않고 매일 여는 것으로 둠
+    if not periods or _always_open(periods):
         return None
     out = set()
     for x in periods:
