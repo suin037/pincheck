@@ -8,6 +8,7 @@ class PassportDrawer extends StatelessWidget {
   const PassportDrawer({
     super.key,
     required this.nickname,
+    required this.account,
     required this.trips,
     required this.currentId,
     required this.onOpen,
@@ -16,10 +17,14 @@ class PassportDrawer extends StatelessWidget {
     required this.onJoin,
     required this.onRename,
     required this.onKeep,
+    required this.onLogin,
+    required this.onLogout,
     required this.onReset,
   });
 
   final String? nickname;
+  // 로그인한 방법 (카카오, Google, 이메일 주소). 로그인 안 했으면 null
+  final String? account;
   final List<TripMap> trips;
   final String? currentId;
   final ValueChanged<TripMap> onOpen;
@@ -28,6 +33,8 @@ class PassportDrawer extends StatelessWidget {
   final VoidCallback onJoin;
   final VoidCallback onRename;
   final VoidCallback onKeep;
+  final VoidCallback onLogin;
+  final VoidCallback onLogout;
   final VoidCallback onReset;
 
   @override
@@ -111,11 +118,26 @@ class PassportDrawer extends StatelessWidget {
             ListTile(
               contentPadding: const EdgeInsets.symmetric(horizontal: 4),
               leading: const Icon(Icons.download_rounded, color: Brand.main),
-              title: const Text('앱 받기 · 3달 이용권 받기'),
+              title: const Text('앱 받기 · 홈 화면에 추가'),
               onTap: onKeep,
             ),
             const SizedBox(height: 24),
             const Divider(),
+            if (account == null)
+              ListTile(
+                contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+                leading: const Icon(Icons.cloud_upload_rounded, color: Brand.main),
+                title: const Text('로그인하고 내 지도 저장하기'),
+                subtitle: const Text('다른 기기에서도 같은 지도를 열 수 있어요.', style: TextStyle(fontSize: 12)),
+                onTap: onLogin,
+              )
+            else
+              ListTile(
+                contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+                leading: const Icon(Icons.verified_user_rounded, color: Brand.main),
+                title: Text('$account 계정으로 로그인됨'),
+                trailing: TextButton(onPressed: onLogout, child: const Text('로그아웃')),
+              ),
             ListTile(
               contentPadding: const EdgeInsets.symmetric(horizontal: 4),
               leading: const Icon(Icons.restart_alt_rounded, color: Brand.sub),

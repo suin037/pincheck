@@ -2,15 +2,15 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'account.dart';
+import 'login_sheet.dart';
 import 'theme.dart';
 import 'track.dart';
 
 // 안드로이드 앱 받는 주소. 빌드할 때 바꿀 수 있음
 const apkUrl = String.fromEnvironment('APK_URL', defaultValue: 'https://github.com/suin037/pincheck/releases/latest');
 
-final _email = RegExp(r'^[\w.+-]+@[\w-]+(\.[\w-]+)+$');
-
-// 처음 담기를 마친 뒤 "계속 쓰고 싶다면" 안내: 앱 받기, 홈 화면에 추가, 3달 이용권 신청(이메일)
+// 처음 담기를 마친 뒤 "계속 쓰고 싶다면" 안내: 로그인, 앱 받기, 홈 화면에 추가
 Future<void> showKeepUsing(BuildContext context, {required String from}) {
   Track.log('keep_view', screen: 'keep', value: from);
   return showModalBottomSheet(
@@ -19,51 +19,23 @@ Future<void> showKeepUsing(BuildContext context, {required String from}) {
     useSafeArea: true,
     backgroundColor: Colors.white,
     shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-    builder: (_) => _KeepUsing(from: from),
+    builder: (sheet) => _KeepUsing(
+      from: from,
+      onLogin: Account.user != null
+          ? null
+          : () {
+              Navigator.pop(sheet);
+              showLogin(context, from: 'keep_$from');
+            },
+    ),
   );
 }
 
-class _KeepUsing extends StatefulWidget {
-  const _KeepUsing({required this.from});
+class _KeepUsing extends StatelessWidget {
+  const _KeepUsing({required this.from, this.onLogin});
 
   final String from;
-
-  @override
-  State<_KeepUsing> createState() => _KeepUsingState();
-}
-
-class _KeepUsingState extends State<_KeepUsing> {
-  final _mail = TextEditingController();
-  bool _sent = false;
-  bool _busy = false;
-  String? _error;
-
-  @override
-  void dispose() {
-    _mail.dispose();
-    super.dispose();
-  }
-
-  Future<void> _send() async {
-    final email = _mail.text.trim();
-    if (!_email.hasMatch(email)) {
-      setState(() => _error = '이메일 주소를 다시 확인해 주세요.');
-      return;
-    }
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    final ok = await sendSignup(email, widget.from);
-    Track.log('signup', screen: 'keep', value: ok ? 'ok' : 'fail');
-    if (mounted) {
-      setState(() {
-        _busy = false;
-        _sent = ok;
-        if (!ok) _error = '보내지 못했어요. 잠시 뒤 다시 해 주세요.';
-      });
-    }
-  }
+  final VoidCallback? onLogin;
 
   @override
   Widget build(BuildContext context) {
@@ -92,6 +64,13 @@ class _KeepUsingState extends State<_KeepUsing> {
           const Text('담은 곳은 이 기기에 그대로 남아요. 출발 전에 핀체크인으로 다시 만나요.',
               style: TextStyle(color: Brand.sub, height: 1.5)),
           const SizedBox(height: 16),
+          if (onLogin != null)
+            _Option(
+              icon: Icons.cloud_upload_rounded,
+              title: '로그인하고 내 지도 저장하기',
+              body: '카카오, 구글, 이메일로 로그인하면 다른 기기에서도 이 지도를 그대로 열 수 있어요.',
+              onTap: onLogin!,
+            ),
           if (android || desktop)
             _Option(
               icon: Icons.android_rounded,
@@ -100,7 +79,7 @@ class _KeepUsingState extends State<_KeepUsing> {
                   ? '안드로이드폰에서 받으면 유튜브·인스타 공유 버튼으로 바로 담을 수 있어요.'
                   : '설치하면 유튜브·인스타 공유 버튼으로 바로 담을 수 있어요.',
               onTap: () {
-                Track.log('apk_click', screen: 'keep', value: widget.from);
+                Track.log('apk_click', screen: 'keep', value: from);
                 launchUrl(Uri.parse(apkUrl), mode: LaunchMode.externalApplication);
               },
             ),
@@ -118,51 +97,6 @@ class _KeepUsingState extends State<_KeepUsing> {
               body: '사파리 아래 공유 버튼 → "홈 화면에 추가"를 누르면 앱처럼 열려요.',
               onTap: () => Track.log('home_screen_tip', screen: 'keep', value: desktop ? 'desktop' : 'ios'),
             ),
-          const SizedBox(height: 12),
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(color: Brand.soft, borderRadius: BorderRadius.circular(14)),
-            child: const Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('지금은 체험 기간이라 한 달 동안 무료예요.', style: TextStyle(fontWeight: FontWeight.w700)),
-                SizedBox(height: 4),
-                Text('한 달 뒤에도 쓰고 싶다면 이메일을 남겨 주세요. 3달 무료 이용권을 보내 드려요.',
-                    style: TextStyle(color: Brand.sub, height: 1.5)),
-              ],
-            ),
-          ),
-          const SizedBox(height: 10),
-          if (_sent)
-            const Text('신청했어요. 체험이 끝나기 전에 이 메일로 3달 이용권을 보내 드릴게요.',
-                style: TextStyle(color: Color(0xFF2E7D32), fontWeight: FontWeight.w600))
-          else
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _mail,
-                    keyboardType: TextInputType.emailAddress,
-                    decoration: const InputDecoration(hintText: '이메일 주소', isDense: true),
-                    onSubmitted: (_) => _send(),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                FilledButton(
-                  style: FilledButton.styleFrom(minimumSize: const Size(80, 48)),
-                  onPressed: _busy ? null : _send,
-                  child: const Text('이용권 받기'),
-                ),
-              ],
-            ),
-          if (_error != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: Text(_error!, style: const TextStyle(color: Color(0xFFC62828), fontSize: 13)),
-            ),
-          const SizedBox(height: 6),
-          const Text('이용권 안내 외에는 쓰지 않아요.', style: TextStyle(color: Brand.sub, fontSize: 12)),
         ],
       ),
     );

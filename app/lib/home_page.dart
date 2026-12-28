@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
@@ -6,6 +7,7 @@ import 'package:pointer_interceptor/pointer_interceptor.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'account.dart';
 import 'api.dart';
 import 'checkin_page.dart';
 import 'coach.dart';
@@ -14,6 +16,7 @@ import 'detail_page.dart';
 import 'find_page.dart';
 import 'invite.dart';
 import 'keep_using.dart';
+import 'login_sheet.dart';
 import 'models.dart';
 import 'onboarding.dart';
 import 'passport_drawer.dart';
@@ -76,10 +79,87 @@ class _HomePageState extends State<HomePage> {
     if (step != null) Track.log('tour', screen: 'home', mapId: _trip?.id, value: step);
   }
 
+  StreamSubscription? _authSub;
+  String? _lastUid;
+  bool _started = false;
+  bool _syncLater = false;
+
   @override
   void initState() {
     super.initState();
     _start();
+    // 로그인하면 이 기기의 지도를 계정에 합치고, 계정에 있던 지도를 받아 옴
+    _authSub = Account.changes.listen((user) {
+      if (user?.uid == _lastUid) return;
+      _lastUid = user?.uid;
+      // 앱을 막 열었을 때는 첫 화면 준비가 끝난 뒤에 합침
+      if (user != null) {
+        if (_started) {
+          _afterLogin();
+        } else {
+          _syncLater = true;
+        }
+      }
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _authSub?.cancel();
+    super.dispose();
+  }
+
+  // 지도에 담은 사람: 로그인했으면 계정, 아니면 이 기기
+  String? get _byId => Account.uid ?? _memberId;
+
+  bool _mine(Pin p) => p.savedByIds.contains(_memberId) || (Account.uid != null && p.savedByIds.contains(Account.uid));
+
+  Future<void> _afterLogin() async {
+    final user = Account.user;
+    if (user == null) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      // 계정 이름이 있으면 그 이름을 쓰고, 이메일 가입처럼 없으면 지금 쓰는 이름을 계정에 넣음
+      final account = user.displayName?.trim();
+      if (account != null && account.isNotEmpty) {
+        _nickname = account;
+        await prefs.setString('nickname', account);
+      } else if (_nickname != null) {
+        await user.updateDisplayName(_nickname);
+      }
+      final token = await Account.idToken();
+      if (token == null) return;
+      final mine = await _api.addMyMaps(token, await Trips.all());
+      final ids = [for (final m in mine) m['id'] as String];
+      await Trips.merge(ids);
+      if (_nickname != null) {
+        for (final id in ids) {
+          await _api.setMember(id, user.uid, _nickname!);
+        }
+      }
+      final hadTrip = _trip != null;
+      if (!hadTrip) {
+        final id = await Trips.current();
+        if (id != null) await _openTrip(id);
+      } else {
+        await _loadTrips();
+        await _loadPins();
+      }
+      if (mounted) setState(() {});
+    } catch (_) {
+      _toast('계정에 지도를 저장하지 못했어요. 잠시 뒤 다시 열어 주세요.');
+    }
+  }
+
+  Future<void> _login(String from) async {
+    if (await showLogin(context, from: from)) _toast('로그인했어요. 이제 다른 기기에서도 이 지도를 열 수 있어요.');
+  }
+
+  Future<void> _logout() async {
+    Track.log('logout', screen: 'drawer');
+    await Account.signOut();
+    _toast('로그아웃했어요. 이 기기에 있던 지도는 그대로 남아 있어요.');
   }
 
   Future<void> _start() async {
@@ -100,6 +180,12 @@ class _HomePageState extends State<HomePage> {
         await prefs.setString('member_id', _memberId!);
       }
       await Track.start(_memberId!);
+      // 웹에서 카카오 로그인 화면을 거쳐 돌아온 경우
+      try {
+        if (await Account.finishKakaoRedirect(_api)) _toast('카카오로 로그인했어요.');
+      } catch (e) {
+        _toast(Account.message(e) ?? '카카오 로그인을 마치지 못했어요.');
+      }
       Track.log('open', screen: 'app', value: invitedMapId() == null ? 'direct' : 'invited');
       final invited = invitedMapId();
       if (invited != null && await _api.getMap(invited) != null) {
@@ -113,6 +199,11 @@ class _HomePageState extends State<HomePage> {
       _error = '서버에 연결하지 못했어요 ($apiUrl)\n$e';
     }
     if (mounted) setState(() => _loading = false);
+    _started = true;
+    if (_syncLater) {
+      _syncLater = false;
+      await _afterLogin();
+    }
   }
 
   Future<void> _openTrip(String id) async {
@@ -178,7 +269,7 @@ class _HomePageState extends State<HomePage> {
     await prefs.setString(key, DateTime.now().toIso8601String());
     if (seen == null) return;
     final news = _pins
-        .where((p) => p.createdAt != null && p.createdAt!.isAfter(seen) && !p.savedByIds.contains(_memberId))
+        .where((p) => p.createdAt != null && p.createdAt!.isAfter(seen) && !_mine(p))
         .toList()
       ..sort((a, b) => b.createdAt!.compareTo(a.createdAt!));
     if (news.isEmpty || !news.first.hasPosition) return;
@@ -191,7 +282,7 @@ class _HomePageState extends State<HomePage> {
   // 친구가 하루 안에 담은 곳은 NEW 표시
   bool _isNew(Pin p) {
     final t = p.createdAt;
-    return t != null && !p.savedByIds.contains(_memberId) && DateTime.now().difference(t).inHours < 24;
+    return t != null && !_mine(p) && DateTime.now().difference(t).inHours < 24;
   }
 
   void _onShared(String url) {
@@ -232,6 +323,11 @@ class _HomePageState extends State<HomePage> {
     if (_trip != null && _memberId != null) {
       try {
         await _api.setMember(_trip!.id, _memberId!, name);
+        final user = Account.user;
+        if (user != null) {
+          await user.updateDisplayName(name);
+          await _api.setMember(_trip!.id, user.uid, name);
+        }
         await _loadPins();
       } catch (_) {
         _toast('이름을 지도에 반영하지 못했어요.');
@@ -273,44 +369,7 @@ class _HomePageState extends State<HomePage> {
     setState(() => _loading = false);
     final url = _pendingUrl;
     _pendingUrl = null;
-    if (url != null) {
-      _openFind(url);
-    } else {
-      await _askStart(trip.id);
-    }
-  }
-
-  // 지도를 처음 만든 뒤 직접 해 볼지, 이용권과 앱부터 받을지 고르게 함
-  Future<void> _askStart(String mapId) async {
-    final prefs = await SharedPreferences.getInstance();
-    if (prefs.getBool('start_asked') ?? false) return;
-    await prefs.setBool('start_asked', true);
-    if (!mounted) return;
-    Track.log('start_choice_view', screen: 'home', mapId: mapId);
-    final pick = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('어떻게 시작할까요?'),
-        content: const Text(
-          '예시 영상으로 장소를 직접 담아 볼 수 있어요.\n'
-          '바로 쓰고 싶다면 이메일을 남기고 3달 무료 이용권과 앱을 먼저 받아도 돼요.',
-          style: TextStyle(height: 1.6),
-        ),
-        actionsOverflowDirection: VerticalDirection.up,
-        actions: [
-          OutlinedButton(
-            onPressed: () => Navigator.pop(ctx, 'keep'),
-            child: const Text('이용권과 앱 받기'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, 'try'),
-            child: const Text('체험해 볼게요'),
-          ),
-        ],
-      ),
-    );
-    Track.log('start_choice', screen: 'home', mapId: mapId, value: pick ?? 'close');
-    if (pick == 'keep' && mounted) await showKeepUsing(context, from: 'start_choice');
+    if (url != null) _openFind(url);
   }
 
   Future<void> _setDepart() async {
@@ -412,6 +471,7 @@ class _HomePageState extends State<HomePage> {
     );
     if (ok != true || !mounted) return;
     Track.log('reset', screen: 'drawer');
+    await Account.signOut();
     final prefs = await SharedPreferences.getInstance();
     await prefs.clear();
     await prefs.setBool('dev', true);
@@ -439,7 +499,7 @@ class _HomePageState extends State<HomePage> {
           trips: _trips,
           url: url,
           by: _nickname,
-          byId: _memberId,
+          byId: _byId,
           guide: guide,
         ),
       ),
@@ -624,6 +684,7 @@ class _HomePageState extends State<HomePage> {
       drawer: PointerInterceptor(
         child: PassportDrawer(
         nickname: _nickname,
+        account: Account.method,
         trips: _trips,
         currentId: _trip?.id,
         onOpen: (t) async {
@@ -649,6 +710,14 @@ class _HomePageState extends State<HomePage> {
         onKeep: () {
           _scaffold.currentState?.closeDrawer();
           showKeepUsing(context, from: 'drawer');
+        },
+        onLogin: () {
+          _scaffold.currentState?.closeDrawer();
+          _login('drawer');
+        },
+        onLogout: () {
+          _scaffold.currentState?.closeDrawer();
+          _logout();
         },
         onReset: () {
           _scaffold.currentState?.closeDrawer();
