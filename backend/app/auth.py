@@ -10,10 +10,18 @@ def _firebase():
     # 키 파일은 로그인 기능을 쓸 때 처음 한 번만 읽음
     global _app
     if _app is None:
+        import os
+
         import firebase_admin
         from firebase_admin import credentials
 
-        _app = firebase_admin.initialize_app(credentials.Certificate(config.FIREBASE_KEY))
+        if os.path.exists(config.FIREBASE_KEY):
+            cred = credentials.Certificate(config.FIREBASE_KEY)
+        else:
+            # 키 파일 생성이 막힌 프로젝트: VM의 서비스 계정으로 접속하고, 카카오 로그인 토큰 서명은 IAM에 맡김
+            cred = credentials.ApplicationDefault()
+        _app = firebase_admin.initialize_app(cred, {"projectId": config.FIREBASE_PROJECT,
+                                                    "serviceAccountId": config.FIREBASE_SA})
     return _app
 
 
