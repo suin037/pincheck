@@ -35,8 +35,9 @@ class _LoginSheetState extends State<_LoginSheet> {
   final _mail = TextEditingController();
   final _pw = TextEditingController();
   bool get _start => widget.from == 'start';
-  late bool _email = widget.signUp;
-  late bool _signUp = widget.signUp;
+  // 첫 화면에서는 로그인, 회원가입 어느 쪽을 눌러도 이메일 칸까지 펼친 같은 화면으로 엶
+  late bool _email = _start || widget.signUp;
+  late bool _signUp = !_start && widget.signUp;
   bool _busy = false;
   String? _error;
   String? _notice;
@@ -91,7 +92,8 @@ class _LoginSheetState extends State<_LoginSheet> {
       await Account.resetPassword(email);
       setState(() {
         _error = null;
-        _notice = '$email로 비밀번호를 다시 정하는 메일을 보냈어요.';
+        // 가입하지 않은 이메일이어도 Firebase는 같은 응답을 줘서, 문장도 그에 맞춤
+        _notice = '가입된 이메일이면 $email로 비밀번호를 다시 정하는 메일을 보냈어요. 메일함과 스팸함을 확인해 주세요.';
       });
     } catch (e) {
       setState(() => _error = Account.message(e));
