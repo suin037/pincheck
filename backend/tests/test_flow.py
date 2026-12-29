@@ -492,3 +492,12 @@ def test_edit_todo_before_checkin_just_saves():
         con.execute("INSERT INTO pins (id, map_id, name, todo) VALUES ('t2', ?, '쿠쿠루', '타코야키 먹기')", (m,))
     r = c.patch(f"/maps/{m}/pins/t2", json={"todo": "네기마요 먹기"}).json()
     assert r["todo"] == "네기마요 먹기" and r["check_status"] is None
+
+
+def test_closed_days_are_grouped():
+    from datetime import date, timedelta
+
+    days = [date(2026, 12, 31) + timedelta(days=i) for i in range(9)]
+    labels = check.closed_days(None, days, ["2027-01-05", "2027-01-08"], today=date(2026, 12, 30))
+    # 앞으로 7일 안에서 1/5만 여는 날이면 12/31~1/4는 이어지는 쉬는 날로 묶임
+    assert check.short_days(labels, days).startswith("12/31(목)~1/4(월)")

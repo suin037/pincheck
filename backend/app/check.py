@@ -49,6 +49,24 @@ def closed_days(open_days: list[int] | None, days: list[date], open_dates: list[
     return out
 
 
+def short_days(labels: list[str], days: list[date]) -> str:
+    # 쉬는 날을 하나씩 늘어놓지 않고, 이어지는 날은 "12/31(목)~1/3(일)"로 줄임
+    by_label = {f"{d.month}/{d.day}({WEEKDAY[d.weekday()]})": d for d in days}
+    picked = [by_label[x] for x in labels if x in by_label]
+    if not picked:
+        return ", ".join(labels)
+    groups, start, prev = [], picked[0], picked[0]
+    for d in picked[1:] + [None]:
+        if d is not None and (d - prev).days == 1:
+            prev = d
+            continue
+        fmt = lambda x: f"{x.month}/{x.day}({WEEKDAY[x.weekday()]})"
+        groups.append(fmt(start) if start == prev else f"{fmt(start)}~{fmt(prev)}")
+        if d is not None:
+            start = prev = d
+    return ", ".join(groups)
+
+
 def _eun(word: str) -> str:
     # 받침이 있으면 "은", 없으면 "는"
     last = word.rstrip(")")[-1]
@@ -86,7 +104,7 @@ def check_pin(pin: dict, trip: dict | None = None) -> tuple[str, dict]:
             status = "변경"
             detail["reason"] = "여행 기간에는 쉬는 날이라 갈 수 없어요."
         elif status == "유효":
-            note = f"여행 중 {', '.join(closed)}{_eun(closed[-1])} 쉬어요."
+            note = f"여행 중 {short_days(closed, days)}{_eun(closed[-1])} 쉬어요."
             detail["reason"] = f"{detail.get('reason') or '지금 영업 중이에요.'} {note}"
     # 영업시간이 바뀐 것만으로는 못 가는 게 아니라서 판정은 그대로 두고 안내만 붙임 (여행 날 문을 여는지는 위에서 따로 봄)
     if status == "유효" and saved.get("hours") and current.get("hours") and saved["hours"] != current["hours"]:
