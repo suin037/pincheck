@@ -38,7 +38,10 @@ class _DetailPageState extends State<DetailPage> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('가고 싶은 이유 고치기'),
-        content: Column(
+        // 글자 수에 따라 창 너비가 바뀌지 않게 고정. 넘치는 글자는 입력 칸 안에서 옆으로 밀림
+        content: SizedBox(
+          width: 360,
+          child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -54,6 +57,7 @@ class _DetailPageState extends State<DetailPage> {
               style: const TextStyle(color: Brand.sub, fontSize: 12),
             ),
           ],
+          ),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('취소')),
