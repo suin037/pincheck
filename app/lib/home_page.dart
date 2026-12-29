@@ -344,9 +344,24 @@ class _HomePageState extends State<HomePage> {
   }
 
   // 같이 쓰는 지도에서 누가 담았는지 보이게 이름을 한 번 받아 둠
+  // 처음 물을 때는 로그인도 같이 보여 줘서, 로그인하면 계정 이름을 그대로 씀
   Future<void> _askNickname() async {
-    final name = await _askText('지도에 보일 내 이름', '예: 홍길동', initial: _nickname);
-    if (name == null || name.isEmpty) return;
+    String? name;
+    final account = Account.user?.displayName?.trim();
+    if (_nickname == null && account != null && account.isNotEmpty) {
+      name = account;
+    } else if (_nickname == null && Account.user == null) {
+      final r = await showNameOrLogin(context);
+      if (r is String) {
+        name = r;
+      } else if (r == true) {
+        final n = Account.user?.displayName?.trim();
+        name = (n != null && n.isNotEmpty) ? n : await _askText('지도에 보일 내 이름', '예: 홍길동');
+      }
+    } else {
+      name = await _askText('지도에 보일 내 이름', '예: 홍길동', initial: _nickname);
+    }
+    if (name == null || name.isEmpty || !mounted) return;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('nickname', name);
     setState(() => _nickname = name);

@@ -8,8 +8,15 @@ import 'track.dart';
 // 로그인 시트: 카카오, 구글, 이메일. 로그인하면 true. signUp이면 가입 화면으로 염
 Future<bool> showLogin(BuildContext context, {required String from, bool signUp = false}) async {
   if (Account.user != null) return true;
+  return await _open(context, from: from, signUp: signUp) == true;
+}
+
+// 처음 이름을 물을 때: 로그인하면 true, 이름만 적으면 그 이름, 닫으면 null
+Future<Object?> showNameOrLogin(BuildContext context) => _open(context, from: 'name');
+
+Future<Object?> _open(BuildContext context, {required String from, bool signUp = false}) {
   Track.log('login_view', screen: 'login', value: signUp ? '$from/signup' : from);
-  final ok = await showModalBottomSheet<bool>(
+  return showModalBottomSheet<Object>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
@@ -17,7 +24,6 @@ Future<bool> showLogin(BuildContext context, {required String from, bool signUp 
     shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
     builder: (_) => _LoginSheet(from: from, signUp: signUp),
   );
-  return ok ?? false;
 }
 
 class _LoginSheet extends StatefulWidget {
@@ -34,7 +40,9 @@ class _LoginSheetState extends State<_LoginSheet> {
   final _api = Api();
   final _mail = TextEditingController();
   final _pw = TextEditingController();
+  final _nick = TextEditingController();
   bool get _start => widget.from == 'start';
+  bool get _askName => widget.from == 'name';
   // 첫 화면에서는 로그인, 회원가입 어느 쪽을 눌러도 이메일 칸까지 펼친 같은 화면으로 엶
   late bool _email = _start || widget.signUp;
   late bool _signUp = !_start && widget.signUp;
@@ -46,6 +54,7 @@ class _LoginSheetState extends State<_LoginSheet> {
   void dispose() {
     _mail.dispose();
     _pw.dispose();
+    _nick.dispose();
     super.dispose();
   }
 
@@ -80,6 +89,16 @@ class _LoginSheetState extends State<_LoginSheet> {
     }
     _run(_signUp ? 'email_new' : 'email',
         () => _signUp ? Account.emailSignUp(email, pw) : Account.emailSignIn(email, pw));
+  }
+
+  void _submitName() {
+    final name = _nick.text.trim();
+    if (name.isEmpty) {
+      setState(() => _error = '지도에 보일 이름을 적어 주세요.');
+      return;
+    }
+    Track.log('name_only', screen: 'login');
+    Navigator.pop(context, name);
   }
 
   Future<void> _reset() async {
@@ -119,13 +138,15 @@ class _LoginSheetState extends State<_LoginSheet> {
             ),
             const SizedBox(height: 16),
             // 첫 화면에서 열었을 때와 지도를 담은 뒤 열었을 때 문구를 나눔
-            Text(_start ? 'PinCheck 시작하기' : '내 지도 저장하기',
+            Text(_askName ? '지도에 보일 내 이름' : _start ? 'PinCheck 시작하기' : '내 지도 저장하기',
                 style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
             const SizedBox(height: 4),
             Text(
-                _start
-                    ? '로그인하면 다른 기기에서 담은 지도도 그대로 불러와요.'
-                    : '로그인하면 담은 곳이 계정에 저장돼서, 다른 폰이나 컴퓨터에서도 그대로 열 수 있어요.',
+                _askName
+                    ? '카카오나 구글로 계속하면 이름이 자동으로 들어가고, 다른 기기에서도 이 지도를 열 수 있어요.'
+                    : _start
+                        ? '로그인하면 다른 기기에서 담은 지도도 그대로 불러와요.'
+                        : '로그인하면 담은 곳이 계정에 저장돼서, 다른 폰이나 컴퓨터에서도 그대로 열 수 있어요.',
                 style: const TextStyle(color: Brand.sub, height: 1.5)),
             const SizedBox(height: 18),
             _Button(
@@ -189,6 +210,28 @@ class _LoginSheetState extends State<_LoginSheet> {
                 ],
               ),
             ],
+            if (_askName && !_email) ...[
+              const SizedBox(height: 6),
+              const Text('또는 이름만 적기', style: TextStyle(color: Brand.sub, fontSize: 13)),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _nick,
+                      maxLength: 20,
+                      decoration: const InputDecoration(hintText: '예: 홍길동', isDense: true, counterText: ''),
+                      onSubmitted: (_) => _submitName(),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  SizedBox(
+                    height: 46,
+                    child: FilledButton(onPressed: _busy ? null : _submitName, child: const Text('확인')),
+                  ),
+                ],
+              ),
+            ],
             if (_error != null)
               Padding(
                 padding: const EdgeInsets.only(top: 6),
@@ -206,7 +249,7 @@ class _LoginSheetState extends State<_LoginSheet> {
               ),
             const SizedBox(height: 4),
             TextButton(
-              onPressed: _busy ? null : () => Navigator.pop(context, false),
+              onPressed: _busy ? null : () => Navigator.pop(context, _askName ? null : false),
               child: const Text('나중에 할게요', style: TextStyle(color: Brand.sub)),
             ),
             Wrap(
