@@ -8,15 +8,85 @@ import 'theme.dart';
 import 'track.dart';
 
 // 장소 하나를 눌렀을 때: 누가 왜 담았는지, 원본 영상, 핀체크인 결과
-class DetailPage extends StatelessWidget {
-  const DetailPage({super.key, required this.pin, this.trip, this.onRemove, this.onConfirm});
+class DetailPage extends StatefulWidget {
+  const DetailPage({super.key, required this.pin, this.trip, this.onRemove, this.onConfirm, this.onEditTodo});
 
   final Pin pin;
   final TripMap? trip;
+  // 가고 싶은 이유 고치기. 서버가 돌려준 새 장소 정보를 받음
+  final Future<Pin> Function(String todo)? onEditTodo;
   // 지도에서 빼기 (폐업한 곳 등). 성공하면 true로 닫힘
   final Future<void> Function()? onRemove;
   // 확인 필요로 나온 곳을 직접 확인했다고 바꾸기. 성공하면 'confirmed'로 닫힘
   final Future<void> Function()? onConfirm;
+
+  @override
+  State<DetailPage> createState() => _DetailPageState();
+}
+
+class _DetailPageState extends State<DetailPage> {
+  late Pin pin = widget.pin;
+
+  TripMap? get trip => widget.trip;
+  Future<void> Function()? get onRemove => widget.onRemove;
+  Future<void> Function()? get onConfirm => widget.onConfirm;
+
+  Future<void> _editTodo(BuildContext context) async {
+    final ctl = TextEditingController(text: pin.todo ?? '');
+    final checked = pin.verdict != Verdict.unchecked;
+    final todo = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('가고 싶은 이유 고치기'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            TextField(
+              controller: ctl,
+              autofocus: true,
+              maxLength: 40,
+              decoration: const InputDecoration(hintText: '예: 츠케멘 먹기'),
+              onSubmitted: (v) => Navigator.pop(ctx, v),
+            ),
+            Text(
+              checked ? '저장하면 바뀐 내용으로 바로 다시 확인해요.' : '핀체크인할 때 이 내용으로 확인해요.',
+              style: const TextStyle(color: Brand.sub, fontSize: 12),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('취소')),
+          TextButton(onPressed: () => Navigator.pop(ctx, ctl.text), child: const Text('저장')),
+        ],
+      ),
+    );
+    final text = todo?.trim() ?? '';
+    if (text.isEmpty || text == pin.todo || !context.mounted) return;
+    // 다시 확인하는 동안 잠깐 기다리게 함
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => AlertDialog(
+        content: Row(children: [
+          const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5)),
+          const SizedBox(width: 16),
+          Flexible(child: Text(checked ? '바뀐 이유로 다시 확인하는 중이에요' : '저장하는 중이에요')),
+        ]),
+      ),
+    );
+    try {
+      final updated = await widget.onEditTodo!(text);
+      Track.log('todo_edit', screen: 'detail', value: checked ? 'rechecked' : 'saved');
+      if (!context.mounted) return;
+      Navigator.pop(context);
+      setState(() => pin = updated);
+    } catch (_) {
+      if (!context.mounted) return;
+      Navigator.pop(context);
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('고치지 못했어요. 잠시 뒤 다시 해 주세요.')));
+    }
+  }
 
   Future<void> _confirm(BuildContext context) async {
     final closed = pin.checkStatus == '종료';
@@ -133,9 +203,28 @@ class DetailPage extends StatelessWidget {
                     ),
                   ),
                 const SizedBox(height: 20),
-                const Text('가고 싶은 이유', style: TextStyle(fontWeight: FontWeight.w700)),
-                const SizedBox(height: 8),
-                if (p.todo != null) TodoChip(text: p.todo!),
+                Row(
+                  children: [
+                    const Text('가고 싶은 이유', style: TextStyle(fontWeight: FontWeight.w700)),
+                    if (widget.onEditTodo != null)
+                      IconButton(
+                        tooltip: '가고 싶은 이유 고치기',
+                        visualDensity: VisualDensity.compact,
+                        icon: const Icon(Icons.edit_outlined, size: 18, color: Brand.sub),
+                        onPressed: () => _editTodo(context),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                if (p.todo != null)
+                  Wrap(
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 8,
+                    children: [
+                      TodoChip(text: p.todo!),
+                      if (p.todoByUser) const Text('직접 고침', style: TextStyle(color: Brand.sub, fontSize: 12)),
+                    ],
+                  ),
                 for (final r in p.reasons)
                   Padding(
                     padding: const EdgeInsets.only(top: 8),

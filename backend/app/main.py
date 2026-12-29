@@ -41,6 +41,10 @@ class MemberIn(BaseModel):
     name: str
 
 
+class TodoIn(BaseModel):
+    todo: str
+
+
 class KakaoIn(BaseModel):
     access_token: str
 
@@ -138,6 +142,24 @@ def delete_pin(map_id: str, pin_id: str):
     if not db.delete_pin(map_id, pin_id):
         raise HTTPException(404, "pin not found")
     return {"deleted": True}
+
+
+@app.patch("/maps/{map_id}/pins/{pin_id}")
+def update_pin_todo(map_id: str, pin_id: str, body: TodoIn):
+    # 가고 싶은 이유(할 일)를 직접 고침. 이미 핀체크인한 곳이면 바뀐 내용으로 바로 다시 확인
+    _need_map(map_id)
+    pin = db.get_pin(pin_id)
+    if not pin or pin.get("map_id") != map_id:
+        raise HTTPException(404, "장소를 찾지 못했어요")
+    todo = body.todo.strip()
+    if not todo or len(todo) > 40:
+        raise HTTPException(400, "할 일은 1~40자로 적어 주세요")
+    was_checked = bool(pin.get("check_status"))
+    db.update_todo(pin_id, todo)
+    if was_checked:
+        status, detail = check.check_pin(db.get_pin(pin_id), db.get_map(map_id))
+        db.set_check(pin_id, status, detail)
+    return next(p for p in db.list_pins(map_id) if p["id"] == pin_id)
 
 
 @app.post("/maps/{map_id}/pins/{pin_id}/confirm")

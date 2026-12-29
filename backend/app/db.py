@@ -52,7 +52,7 @@ def init() -> None:
         # 예전에 만든 DB에는 나중에 생긴 칸이 없어서 추가
         for table, col in (("pins", "saved_by"), ("pins", "todo"), ("pins", "city"), ("pins", "town"),
                            ("maps", "city"), ("maps", "depart_on"), ("maps", "return_on"),
-                           ("maps", "check_on")):
+                           ("maps", "check_on"), ("pins", "todo_by_user")):
             cols = [r["name"] for r in c.execute(f"PRAGMA table_info({table})")]
             if col not in cols:
                 c.execute(f"ALTER TABLE {table} ADD COLUMN {col} TEXT")
@@ -196,6 +196,13 @@ def list_pins(map_id: str) -> list[dict]:
             # 같은 사람이 기기 id와 계정 id로 두 번 담았으면 이름은 한 번만
             p["saved_by"] = ", ".join(dict.fromkeys(names.get(x, x) for x in ids))
     return pins
+
+
+def update_todo(pin_id: str, todo: str) -> None:
+    # 여행자가 할 일을 직접 고치면 예전 핀체크인 결과는 맞지 않으니 비움
+    with conn() as c:
+        c.execute("UPDATE pins SET todo=?, todo_by_user='1', check_status=NULL, check_detail=NULL, checked_at=NULL "
+                  "WHERE id=?", (todo, pin_id))
 
 
 def delete_pin(map_id: str, pin_id: str) -> bool:

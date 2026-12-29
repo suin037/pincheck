@@ -135,6 +135,7 @@ class Pin {
     this.savedBy,
     this.savedByIds = const [],
     this.todo,
+    this.todoByUser = false,
     this.region,
     this.category,
     this.sourceUrl,
@@ -157,6 +158,8 @@ class Pin {
   final String? savedBy;
   final List<String> savedByIds;
   final String? todo;
+  // 여행자가 직접 고친 할 일이면 true
+  final bool todoByUser;
   final String? region;
   final String? category;
   final String? sourceUrl;
@@ -191,6 +194,7 @@ class Pin {
       savedBy: j['saved_by'] as String?,
       savedByIds: [for (final x in (j['saved_by_ids'] as List? ?? [])) x.toString()],
       todo: j['todo'] as String?,
+      todoByUser: j['todo_by_user'] != null,
       region: joinRegion(j['city'] as String?, j['town'] as String?),
       category: j['category'] as String?,
       sourceUrl: j['source_url'] as String?,

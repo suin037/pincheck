@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import 'models.dart';
+
 // 서버 주소는 실행할 때 --dart-define=API_URL=... 로 바꿀 수 있음
 const apiUrl = String.fromEnvironment('API_URL', defaultValue: 'http://127.0.0.1:8000');
 
@@ -122,6 +124,13 @@ class Api {
 
   Future<void> deletePin(String mapId, String pinId) async {
     _decode(await _client.delete(_uri('/maps/$mapId/pins/$pinId'), headers: _headers));
+  }
+
+  // 가고 싶은 이유(할 일)를 고침. 이미 핀체크인한 곳은 서버가 바로 다시 확인해서 돌려줌
+  Future<Pin> updateTodo(String mapId, String pinId, String todo) async {
+    final res = await _client.patch(_uri('/maps/$mapId/pins/$pinId'),
+        headers: {..._headers, 'Content-Type': 'application/json'}, body: jsonEncode({'todo': todo}));
+    return Pin.fromJson(Map<String, dynamic>.from(_decode(res)));
   }
 
   // 확인 필요로 나온 곳을 직접 확인하고 갈 수 있다고 바꿈

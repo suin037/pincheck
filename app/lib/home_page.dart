@@ -567,16 +567,17 @@ class _HomePageState extends State<HomePage> {
           trip: _trip,
           onRemove: () => _api.deletePin(_trip!.id, p.id),
           onConfirm: () => _api.confirmPin(_trip!.id, p.id),
+          onEditTodo: (todo) => _api.updateTodo(_trip!.id, p.id, todo),
         ),
       ),
     );
     if (result == true && mounted) {
       _toast('${p.name}을(를) 지도에서 뺐어요.');
-      await _loadPins();
     } else if (result == 'confirmed' && mounted) {
       _toast('${p.name}을(를) 갈 수 있는 곳으로 바꿨어요.');
-      await _loadPins();
     }
+    // 상세 화면에서 이유를 고쳤을 수도 있어서 항상 다시 불러옴
+    if (mounted) await _loadPins();
     if (_tour == null || !mounted) return;
     if (from == 'card') {
       _sawCard = true;

@@ -30,6 +30,7 @@ JSON 하나로만 답하라.
 - 기간이 지났거나 판매, 운영이 끝났다고 나오면 끝남.
 - 가격, 운영 시간, 장소, 내용이 바뀌었다고 나오면 바뀜.
 - 이유와 관련된 내용을 찾지 못하면 모름. 추측하지 마라.
+- 할 일 뒤에 (여행자가 직접 고침)이 붙어 있으면, 가고 싶은 이유(영상에서 나온 말)보다 할 일을 기준으로 확인한다.
 - 여행 기간 중 일부 날짜에만 할 수 없고 다른 날은 할 수 있으면 가능으로 하고, 그날은 some_days에 적는다. 여행 기간 내내 할 수 없을 때만 끝남이나 바뀜으로 한다.
 - 오늘 문을 여는지, 정기 휴무 요일은 따지지 마라. 그건 따로 확인한다. 메뉴, 행사, 기간이 여행 기간에도 유효한지만 본다.
 
@@ -69,7 +70,7 @@ def _ask(pin: dict, source_rule: str, search: bool, trip: dict | None = None) ->
         name=pin.get("name"),
         area=pin.get("area") or "",
         saved=(pin.get("created_at") or "")[:10],
-        todo=pin.get("todo") or "따로 없음",
+        todo=(pin.get("todo") or "따로 없음") + (" (여행자가 직접 고침)" if pin.get("todo_by_user") else ""),
         reasons=", ".join(pin.get("reasons") or []),
         period=pin.get("period") or "없음",
         source_rule=source_rule,
@@ -115,7 +116,7 @@ def _first_source(resp) -> str | None:
 
 
 def verify_reason(pin: dict, website: str | None, trip: dict | None = None) -> dict | None:
-    if not pin.get("reasons"):
+    if not pin.get("reasons") and not pin.get("todo"):
         return None
     # 제출한 구조대로 홈페이지 글을 먼저 보고, 홈페이지가 없거나 답을 못 찾을 때만 검색
     if website:

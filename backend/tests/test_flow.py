@@ -462,3 +462,33 @@ def test_same_person_name_shown_once():
     with db.conn() as con:
         con.execute("INSERT INTO pins (id, map_id, name, saved_by) VALUES ('s1', ?, '이치란', 'dev1, kakao:1')", (m,))
     assert [p["saved_by"] for p in db.list_pins(m) if p["id"] == "s1"] == ["수인"]
+
+
+def test_edit_todo_rechecks_with_new_todo(monkeypatch):
+    from app import db
+
+    asked = []
+    monkeypatch.setattr(places, "get_place", lambda pid: {**OPEN_SHOP, "website": None})
+    monkeypatch.setattr(verify, "_ask", lambda pin, rule, search, trip=None: asked.append(pin["todo"]) or {
+        "verdict": "가능", "summary": "홈페이지에 츠케멘이 있어요."})
+    c = TestClient(main.app)
+    m = c.post("/maps", json={"name": "오사카"}).json()["id"]
+    with db.conn() as con:
+        con.execute("INSERT INTO pins (id, map_id, name, reasons, todo, place, check_status) VALUES "
+                    "('t1', ?, '이치란', '[\"라멘 맛집\"]', '라멘 먹기', '{\"place_id\": \"p9\"}', '유효')", (m,))
+    r = c.patch(f"/maps/{m}/pins/t1", json={"todo": "츠케멘 먹기"}).json()
+    assert r["todo"] == "츠케멘 먹기" and r["check_status"] == "유효"
+    assert asked == ["츠케멘 먹기"] and db.get_pin("t1")["todo_by_user"] == "1"
+    assert "츠케멘 먹기" in r["check_detail"]["reason"]
+    assert c.patch(f"/maps/{m}/pins/t1", json={"todo": " "}).status_code == 400
+
+
+def test_edit_todo_before_checkin_just_saves():
+    from app import db
+
+    c = TestClient(main.app)
+    m = c.post("/maps", json={"name": "오사카"}).json()["id"]
+    with db.conn() as con:
+        con.execute("INSERT INTO pins (id, map_id, name, todo) VALUES ('t2', ?, '쿠쿠루', '타코야키 먹기')", (m,))
+    r = c.patch(f"/maps/{m}/pins/t2", json={"todo": "네기마요 먹기"}).json()
+    assert r["todo"] == "네기마요 먹기" and r["check_status"] is None
