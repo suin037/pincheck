@@ -61,9 +61,8 @@ class _HomePageState extends State<HomePage> {
   // 예시 링크를 복사한 뒤 + 버튼을 누르기 전까지 말풍선으로 안내
   String? _guideUrl;
   final _fabKey = GlobalKey();
-  // 처음 담은 뒤 둘러보기: 목록 → 카드 → 지도 핀 → 친구 초대 → 핀체크인 미리 해 보기 → 계속 쓰기 안내
+  // 예시를 처음 담은 뒤 둘러보기: 목록 → 카드 → 지도 핀 → 친구 초대 → 핀체크인 미리 해 보기 → 계속 쓰기 안내
   String? _tour;
-  String _tourFrom = 'after_own';
   bool _sawCard = false;
   bool _sawPin = false;
   final _handleKey = GlobalKey();
@@ -546,10 +545,10 @@ class _HomePageState extends State<HomePage> {
     }
     final name = _trip?.name ?? '여행 지도';
     _toast('$name에 $n곳을 담았어요.');
-    // 처음 담았으면 바로 묻지 않고, 목록과 지도를 먼저 둘러보게 함
+    // 예시 영상을 처음 담았을 때만 목록과 지도를 둘러보게 함 (건너뛰어도 다시 안 띄움)
     final prefs = await SharedPreferences.getInstance();
-    if (!(prefs.getBool('keep_shown') ?? false) && mounted) {
-      _tourFrom = sample ? 'after_sample' : 'after_own';
+    if (sample && !(prefs.getBool('tour_done') ?? false) && !(prefs.getBool('keep_shown') ?? false) && mounted) {
+      await prefs.setBool('tour_done', true);
       _sawCard = false;
       _sawPin = false;
       _tourTo('sheet');
@@ -615,7 +614,7 @@ class _HomePageState extends State<HomePage> {
       _tourTo(null);
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool('keep_shown', true);
-      if (mounted) await showKeepUsing(context, from: _tourFrom);
+      if (mounted) await showKeepUsing(context, from: 'after_sample');
     }
   }
 

@@ -23,7 +23,11 @@ class Coach extends StatefulWidget {
 class _CoachState extends State<Coach> with SingleTickerProviderStateMixin {
   List<Rect?> _rects = [];
   List<Rect?> _holes = [];
+  // 반짝임과 함께 매 프레임 위치를 다시 재서, 목록을 스크롤해도 테두리가 따라가게 함
   late final _pulse = AnimationController(vsync: this, duration: const Duration(milliseconds: 1200))
+    ..addListener(() {
+      if (widget.tips.isNotEmpty) _measure();
+    })
     ..repeat(reverse: true);
 
   @override
