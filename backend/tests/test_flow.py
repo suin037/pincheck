@@ -501,3 +501,29 @@ def test_closed_days_are_grouped():
     labels = check.closed_days(None, days, ["2027-01-05", "2027-01-08"], today=date(2026, 12, 30))
     # 앞으로 7일 안에서 1/5만 여는 날이면 12/31~1/4는 이어지는 쉬는 날로 묶임
     assert check.short_days(labels, days).startswith("12/31(목)~1/4(월)")
+
+
+def test_places_stop_when_budget_is_spent(monkeypatch):
+    from app import budget, config, db
+
+    # 무료 1,000건을 넘은 만큼만 요금: 검색 1,100건이면 100건 × $35/1000 = $3.5
+    with db.conn() as c:
+        c.execute("DELETE FROM api_usage")
+        c.execute("INSERT INTO api_usage VALUES ('2027-01', 'search', 1100), ('2027-01', 'detail', 900), "
+                  "('2027-02', 'detail', 1200)")
+    assert budget.spent_usd() == 3.5 + 4.0
+    monkeypatch.setattr(config, "PLACES_BUDGET_USD", 7.5)
+    monkeypatch.setattr(config, "GOOGLE_MAPS_API_KEY", "test")
+    try:
+        budget.check("detail")
+        assert False, "멈춰야 함"
+    except budget.BudgetExceeded:
+        pass
+    # 핀체크인은 확인 불가로, 분석은 시작 전에 503으로 막힘
+    status, detail = check.check_pin({**PIN, "place": {"place_id": "p9"}})
+    assert status == "확인 불가" and "멈춰" in detail["reason"]
+    c = TestClient(main.app)
+    m = c.post("/maps", json={"name": "오사카"}).json()["id"]
+    assert c.post(f"/maps/{m}/analyze", json={"url": "https://youtu.be/x"}).status_code == 503
+    with db.conn() as con:
+        con.execute("DELETE FROM api_usage")

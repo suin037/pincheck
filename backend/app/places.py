@@ -4,7 +4,7 @@ from urllib.parse import parse_qs, unquote_plus, urlparse
 
 import requests
 
-from . import config
+from . import budget, config
 
 SEARCH_URL = "https://places.googleapis.com/v1/places:searchText"
 DETAIL_URL = "https://places.googleapis.com/v1/places/{}"
@@ -157,7 +157,9 @@ def search_place(query: str, near: tuple[float, float] | None = None) -> dict | 
     body = {"textQuery": query, "languageCode": "ko"}
     if near:
         body["locationBias"] = {"circle": {"center": {"latitude": near[0], "longitude": near[1]}, "radius": 300.0}}
+    budget.check("search")
     r = requests.post(SEARCH_URL, headers=_headers("places."), json=body, timeout=15)
+    budget.record("search")
     r.raise_for_status()
     places = r.json().get("places", [])
     return _to_result(places[0]) if places else None
@@ -167,8 +169,10 @@ def get_place(place_id: str) -> dict | None:
     # 이름으로 다시 찾으면 근처 다른 가게가 잡혀서, Check는 저장해 둔 id로 조회
     if not config.GOOGLE_MAPS_API_KEY or not place_id:
         return None
+    budget.check("detail")
     r = requests.get(DETAIL_URL.format(place_id), headers=_headers(),
                      params={"languageCode": "ko"}, timeout=15)
+    budget.record("detail")
     if r.status_code == 404:
         return None
     r.raise_for_status()

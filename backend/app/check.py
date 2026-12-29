@@ -1,7 +1,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 
-from . import db, places, verify
+from . import budget, db, places, verify
 
 # 폐업은 종료, 임시 휴업은 변경
 STATUS_MAP = {
@@ -80,6 +80,8 @@ def check_pin(pin: dict, trip: dict | None = None) -> tuple[str, dict]:
             current = places.get_place(saved["place_id"])
         else:
             current = places.search_place(places.build_query(pin))
+    except budget.BudgetExceeded as e:
+        return "확인 불가", {"reason": str(e)}
     except Exception as e:
         return "확인 불가", {"reason": "지도 정보를 불러오지 못했어요.", "error": str(e)[:150]}
 

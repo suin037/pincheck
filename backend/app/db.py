@@ -23,6 +23,9 @@ CREATE TABLE IF NOT EXISTS pins (
 CREATE TABLE IF NOT EXISTS members (
     map_id TEXT, member_id TEXT, name TEXT, PRIMARY KEY (map_id, member_id)
 );
+CREATE TABLE IF NOT EXISTS api_usage (
+    month TEXT, kind TEXT, count INTEGER DEFAULT 0, PRIMARY KEY (month, kind)
+);
 CREATE TABLE IF NOT EXISTS user_maps (
     uid TEXT, map_id TEXT, added_at TEXT, PRIMARY KEY (uid, map_id)
 );
@@ -262,3 +265,15 @@ def delete_user(uid: str) -> None:
             c.execute("INSERT OR REPLACE INTO members (map_id, member_id, name) VALUES (?, 'left', '탈퇴한 사용자')",
                       (r["map_id"],))
         c.execute("DELETE FROM members WHERE member_id=?", (uid,))
+
+
+# 지도 API 요청 수를 달마다 셈 (요금 안전장치용)
+def add_usage(month: str, kind: str) -> None:
+    with conn() as c:
+        c.execute("INSERT INTO api_usage (month, kind, count) VALUES (?, ?, 1) "
+                  "ON CONFLICT(month, kind) DO UPDATE SET count = count + 1", (month, kind))
+
+
+def usage_rows() -> list[dict]:
+    with conn() as c:
+        return [dict(r) for r in c.execute("SELECT month, kind, count FROM api_usage ORDER BY month, kind")]

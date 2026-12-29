@@ -27,3 +27,10 @@ KAKAO_REDIRECTS = [u.strip() for u in os.getenv(
     "KAKAO_REDIRECTS", "http://localhost:5000,https://pincheck-travel.netlify.app").split(",") if u.strip()]
 # 회원 탈퇴 때 카카오 연결 끊기에 씀 (카카오 콘솔 > 플랫폼 키 > 어드민 키). 비워 두면 건너뜀
 KAKAO_ADMIN_KEY = os.getenv("KAKAO_ADMIN_KEY", "")
+
+# 지도 요금 안전장치: 달마다 무료 범위를 뺀 예상 요금이 이 금액(달러)에 닿으면 서버가 지도 요청을 멈춤
+# 기본 240달러(약 35만 원) = 체험 크레딧 40만 원에서 VM과 환율 여유분 5만 원을 뺀 값
+PLACES_BUDGET_USD = float(os.getenv("PLACES_BUDGET_USD", "240"))
+PLACES_FREE_PER_MONTH = int(os.getenv("PLACES_FREE_PER_MONTH", "1000"))
+# 1,000건당 요금(달러). 영업시간, 홈페이지까지 받아서 둘 다 Enterprise 등급
+PLACES_PRICE = {"search": 35.0, "detail": 20.0}
