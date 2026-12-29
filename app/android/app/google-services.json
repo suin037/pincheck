@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "514589417607",
+    "project_id": "project-ee820278-a336-4987-ad8",
+    "storage_bucket": "project-ee820278-a336-4987-ad8.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:514589417607:android:cc80908e741ccca2729822",
+        "android_client_info": {
+          "package_name": "com.suin.pincheck"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "514589417607-qfttj5ds8gntnvrpoedda1h91ubgnrur.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAlxsm79r5mFp9TEgcvaq4ul-fF5-c24Bk"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "514589417607-qfttj5ds8gntnvrpoedda1h91ubgnrur.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
