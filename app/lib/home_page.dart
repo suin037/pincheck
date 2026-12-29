@@ -879,14 +879,15 @@ class _HomePageState extends State<HomePage> {
         padding: const EdgeInsets.all(8),
         child: Row(
           children: [
+            // 여행 지도 목록과 메뉴가 있는 서랍. 메뉴라는 게 바로 보이게 줄 세 개 아이콘으로
             IconButton.filledTonal(
-              tooltip: '내 여권',
+              tooltip: '메뉴',
               style: IconButton.styleFrom(backgroundColor: Brand.soft, foregroundColor: Brand.main),
               onPressed: () {
                 Track.log('drawer_open', screen: 'home', mapId: _trip?.id);
                 _scaffold.currentState?.openDrawer();
               },
-              icon: const Icon(Icons.badge_rounded),
+              icon: const Icon(Icons.menu_rounded),
             ),
             const SizedBox(width: 6),
             Expanded(
@@ -932,10 +933,100 @@ class _HomePageState extends State<HomePage> {
               onPressed: _copyInvite,
               icon: const Icon(Icons.person_add_alt_1_rounded),
             ),
+            const SizedBox(width: 4),
+            _profileButton(),
           ],
         ),
       ),
     );
+  }
+
+  // 오른쪽 위 프로필: 로그인 전에는 로그인 창, 로그인 후에는 내 계정 창
+  Widget _profileButton() {
+    final user = Account.user;
+    final name = (user?.displayName?.trim().isNotEmpty ?? false) ? user!.displayName!.trim() : _nickname;
+    final initial = Text(
+      (name == null || name.isEmpty) ? '나' : name.characters.first,
+      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 15),
+    );
+    return Tooltip(
+      message: user == null ? '로그인 · 회원가입' : '내 계정',
+      child: InkWell(
+        customBorder: const CircleBorder(),
+        onTap: () {
+          Track.log('profile_open', screen: 'home', value: user == null ? 'guest' : 'member');
+          user == null ? _login('profile') : _accountSheet();
+        },
+        child: user == null
+            ? Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: Brand.line)),
+                child: const Icon(Icons.person_outline_rounded, color: Brand.main),
+              )
+            : CircleAvatar(
+                radius: 20,
+                backgroundColor: Brand.main,
+                child: user.photoURL == null
+                    ? initial
+                    : ClipOval(
+                        child: Image.network(user.photoURL!,
+                            width: 40, height: 40, fit: BoxFit.cover, errorBuilder: (_, __, ___) => initial),
+                      ),
+              ),
+      ),
+    );
+  }
+
+  Future<void> _accountSheet() async {
+    final user = Account.user;
+    if (user == null) return;
+    final pick = await showModalBottomSheet<String>(
+      context: context,
+      useSafeArea: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (sheet) => Padding(
+        padding: EdgeInsets.fromLTRB(22, 18, 22, 18 + MediaQuery.of(sheet).viewPadding.bottom),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(_nickname ?? user.displayName ?? '내 계정', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 2),
+            Text('${Account.method} 계정으로 로그인됨', style: const TextStyle(color: Brand.sub)),
+            const SizedBox(height: 14),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.edit_rounded, color: Brand.main),
+              title: const Text('지도에 보일 이름 바꾸기'),
+              onTap: () => Navigator.pop(sheet, 'name'),
+            ),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.logout_rounded, color: Brand.sub),
+              title: const Text('로그아웃'),
+              onTap: () => Navigator.pop(sheet, 'logout'),
+            ),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.person_remove_outlined, color: Brand.sub),
+              title: const Text('회원 탈퇴', style: TextStyle(color: Brand.sub)),
+              onTap: () => Navigator.pop(sheet, 'delete'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted) return;
+    switch (pick) {
+      case 'name':
+        await _askNickname();
+      case 'logout':
+        await _logout();
+      case 'delete':
+        await _deleteAccount();
+    }
   }
 
   // 친구가 새로 담은 곳: 지도 가운데로 옮긴 핀 바로 위에 띄움
