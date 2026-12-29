@@ -437,3 +437,28 @@ def test_24_hour_place_is_open_every_day():
     from datetime import date
     days = [date(2027, 1, 5), date(2027, 1, 6)]
     assert check.closed_days(places._open_days(p), days, places._open_dates(p), today=date(2027, 1, 4)) == []
+
+
+def test_open_dates_cover_multi_day_periods():
+    # 24시간 영업처럼 여는 시각이 며칠 이어지면, 시작 날짜만이 아니라 그 사이 날짜도 연 날로 봄
+    def at(y, m, d, h=0):
+        return {"hour": h, "minute": 0, "date": {"year": y, "month": m, "day": d}}
+
+    p = {"currentOpeningHours": {"periods": [{"open": at(2026, 12, 29), "close": at(2027, 1, 5)}]}}
+    dates = places._open_dates(p)
+    assert dates[0] == "2026-12-29" and "2027-01-04" in dates and "2027-01-05" not in dates
+    # 밤 11시에 열어 다음 날 새벽 2시에 닫는 곳은 다음 날도 연 날로 봄
+    p = {"currentOpeningHours": {"periods": [{"open": at(2026, 12, 29, 23), "close": at(2026, 12, 30, 2)}]}}
+    assert places._open_dates(p) == ["2026-12-29", "2026-12-30"]
+
+
+def test_same_person_name_shown_once():
+    from app import db
+
+    c = TestClient(main.app)
+    m = c.post("/maps", json={"name": "오사카"}).json()["id"]
+    c.put(f"/maps/{m}/members/dev1", json={"name": "수인"})
+    c.put(f"/maps/{m}/members/kakao:1", json={"name": "수인"})
+    with db.conn() as con:
+        con.execute("INSERT INTO pins (id, map_id, name, saved_by) VALUES ('s1', ?, '이치란', 'dev1, kakao:1')", (m,))
+    assert [p["saved_by"] for p in db.list_pins(m) if p["id"] == "s1"] == ["수인"]

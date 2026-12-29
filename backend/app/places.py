@@ -1,4 +1,5 @@
 import re
+from datetime import date, timedelta
 from urllib.parse import parse_qs, unquote_plus, urlparse
 
 import requests
@@ -86,10 +87,30 @@ def _open_dates(p: dict) -> list[str] | None:
         return None
     out = set()
     for x in periods:
-        d = (x.get("open") or {}).get("date")
-        if d and d.get("year"):
-            out.add(f"{d['year']:04d}-{d['month']:02d}-{d['day']:02d}")
+        start = _date_of(x.get("open"))
+        if not start:
+            continue
+        out.add(start)
+        # 밤을 넘기거나 며칠 이어서 여는 경우(24시간 영업 등) 사이의 날짜도 여는 날로 넣음
+        end = _date_of(x.get("close"))
+        if end:
+            d = date.fromisoformat(start)
+            last = date.fromisoformat(end)
+            close = x["close"]
+            # 자정에 닫으면 그날은 열지 않은 것으로 봄
+            if (close.get("hour") or 0) == 0 and (close.get("minute") or 0) == 0:
+                last -= timedelta(days=1)
+            while d < last:
+                d += timedelta(days=1)
+                out.add(d.isoformat())
     return sorted(out) or None
+
+
+def _date_of(point: dict | None) -> str | None:
+    d = (point or {}).get("date")
+    if d and d.get("year"):
+        return f"{d['year']:04d}-{d['month']:02d}-{d['day']:02d}"
+    return None
 
 
 CATEGORY_WORD = {"food": "맛집", "cafe": "카페", "bar": "이자카야", "shop": "가게"}

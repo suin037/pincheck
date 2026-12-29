@@ -193,7 +193,8 @@ def list_pins(map_id: str) -> list[dict]:
         ids = [x for x in (p.get("saved_by") or "").split(", ") if x]
         p["saved_by_ids"] = ids
         if ids:
-            p["saved_by"] = ", ".join(names.get(x, x) for x in ids)
+            # 같은 사람이 기기 id와 계정 id로 두 번 담았으면 이름은 한 번만
+            p["saved_by"] = ", ".join(dict.fromkeys(names.get(x, x) for x in ids))
     return pins
 
 
